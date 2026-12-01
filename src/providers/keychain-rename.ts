@@ -69,6 +69,11 @@ export function migrateProviderKeychainReferencesForRename(
     if (typeof secret === "string") {
       if (existing !== null && existing !== secret) throw new Error("provider_keychain_destination_conflict");
       if (existing !== secret) {
+        // This branch is only reachable when the destination did not exist before the rename,
+        // so anything present after a failed write attempt is this rename's partial creation.
+        // Record the copy BEFORE the write: if the write or its read-back verification fails,
+        // rollback must still delete the half-created item instead of leaking it.
+        recordMove(moves, fromAccount, toAccount, true);
         try {
           const entry = providerKeychainEntry(toAccount);
           entry.setPassword(secret);

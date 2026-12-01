@@ -177,3 +177,80 @@ test("rename refuses a conflicting destination keychain account without moving a
     removeTreeWithRetry(home);
   }
 }, 15000);
+
+test("rename rolls back a newly written destination account when read-back verification fails", async () => {
+  const previousHome = process.env.OPENCODEX_HOME;
+  const home = mkdtempSync(join(tmpdir(), "ocx-rename-keychain-readback-"));
+  process.env.OPENCODEX_HOME = home;
+  const keychain = fakeKeychain();
+  // The write lands in the store, but every read of the NEW account lies (transient keychain
+  // failure). The write therefore fails verification after the item physically exists.
+  const lyingFactory = (service: string, account: string): ProviderKeychainEntry => ({
+    getPassword: () => account.startsWith("new") ? null : (store_get(service, account) ?? null),
+    setPassword: value => { keychain.store.set(`${service}\u0000${account}`, value); },
+    deletePassword: () => keychain.store.delete(`${service}\u0000${account}`),
+  });
+  function store_get(service: string, account: string) { return keychain.store.get(`${service}\u0000${account}`); }
+  setProviderKeychainEntryFactoryForTests(lyingFactory);
+  try {
+    const live = config();
+    live.providers.old!.apiKey = "keychain:old/active";
+    keychain.store.set("opencodex.provider-api-key.v1\u0000old/active", "active-secret");
+    saveConfig(live);
+    const diskBefore = readFileSync(join(home, "config.json"), "utf8");
+    const response = await handleProviderRename({
+      config: live,
+      req: new Request("http://localhost/api/providers/rename", { method: "POST", body: JSON.stringify({ from: "old", to: "new" }) }),
+      convergeCodexCatalog: async () => ({}),
+    } as unknown as ManagementContext);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "provider_keychain_write_failed" });
+    // Config untouched, source secret retained, and the half-created destination item is gone.
+    expect(live.providers.old).toBeDefined();
+    expect(live.providers.new).toBeUndefined();
+    expect(keychain.store.get("opencodex.provider-api-key.v1\u0000old/active")).toBe("active-secret");
+    expect(keychain.store.has("opencodex.provider-api-key.v1\u0000new/active")).toBe(false);
+    expect(readFileSync(join(home, "config.json"), "utf8")).toBe(diskBefore);
+  } finally {
+    setProviderKeychainEntryFactoryForTests(null);
+    if (previousHome === undefined) delete process.env.OPENCODEX_HOME;
+    else process.env.OPENCODEX_HOME = previousHome;
+    removeTreeWithRetry(home);
+  }
+}, 15000);
+
+test("rename rollback keeps a pre-existing destination account that was only adopted", async () => {
+  const previousHome = process.env.OPENCODEX_HOME;
+  const home = mkdtempSync(join(tmpdir(), "ocx-rename-keychain-adopted-"));
+  process.env.OPENCODEX_HOME = home;
+  const keychain = fakeKeychain();
+  setProviderKeychainEntryFactoryForTests(keychain.factory);
+  try {
+    const live = config();
+    live.providers.old!.apiKey = "keychain:old/active";
+    // Destination already holds the SAME secret before the rename: adoption, not a copy.
+    keychain.store.set("opencodex.provider-api-key.v1\u0000old/active", "same-secret");
+    keychain.store.set("opencodex.provider-api-key.v1\u0000new/active", "same-secret");
+    saveConfig(live);
+    const disk = JSON.parse(readFileSync(join(home, "config.json"), "utf8"));
+    disk.providers.old.note = "force-save-failure-marker";
+    writeFileSync(join(home, "config.json"), JSON.stringify(disk));
+    const fail = spyOn(atomicWrite, "atomicWriteFile").mockImplementation(() => { throw new Error("injected save failure"); });
+    try {
+      await expect(handleProviderRename({
+        config: live,
+        req: new Request("http://localhost/api/providers/rename", { method: "POST", body: JSON.stringify({ from: "old", to: "new" }) }),
+        convergeCodexCatalog: async () => ({}),
+      } as unknown as ManagementContext)).rejects.toThrow("injected save failure");
+    } finally { fail.mockRestore(); }
+    // Rollback must not delete the adopted pre-existing destination item.
+    expect(keychain.store.get("opencodex.provider-api-key.v1\u0000new/active")).toBe("same-secret");
+    expect(keychain.store.get("opencodex.provider-api-key.v1\u0000old/active")).toBe("same-secret");
+  } finally {
+    setProviderKeychainEntryFactoryForTests(null);
+    if (previousHome === undefined) delete process.env.OPENCODEX_HOME;
+    else process.env.OPENCODEX_HOME = previousHome;
+    removeTreeWithRetry(home);
+  }
+}, 15000);
+
