@@ -8,7 +8,7 @@
 Use these declarations to choose a task, then check its flags and authority before execution.
 Non-mutating probes may still contact providers, consume quota or refresh caches.
 
-Declared capabilities: 50.
+Declared capabilities: 51.
 
 ### `ocx models price`
 
@@ -261,6 +261,25 @@ State-changing: yes. JSON mode: `payload`.
 
 - At least one edit is required; only supplied fields are patched. update is an existing alias. Use provider show only for local state, not as proof of the live write.
 - Management errors use safe fixed provider diagnostics; catalog failures retain the saved receipt and a nonzero exit.
+
+### `ocx provider rename`
+
+Usage: `ocx provider rename <from> <to> [--json]`
+
+Rename a provider on the running proxy, migrating routing references and owned keychain accounts.
+
+State-changing: yes. JSON mode: `envelope`.
+
+| Method | Route |
+|---|---|
+| POST | `/api/providers/rename` |
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `--json` | boolean | Emit the rename receipt. |
+
+- One server POST rewrites the provider id everywhere it is referenced (default provider, routing, custom models, OAuth accounts, context caps) and moves keychain accounts owned by the old name; there is no local offline rename.
+- A destination keychain account conflict, unavailable keychain, or write failure refuses the rename without partially moving credentials.
 
 ### `ocx provider test`
 

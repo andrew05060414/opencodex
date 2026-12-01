@@ -26,7 +26,7 @@ These answer in the CLI head and never reach the proxy, so they work with nothin
 | Chapter | Declared capabilities |
 |---|---|
 | [lifecycle](01_surface_lifecycle.md) | 14 |
-| [providers-models](01_surface_providers-models.md) | 50 |
+| [providers-models](01_surface_providers-models.md) | 51 |
 | [accounts](01_surface_accounts.md) | 43 |
 | [agents-routing](01_surface_agents-routing.md) | 67 |
 | [integrations](01_surface_integrations.md) | 41 |
@@ -394,6 +394,10 @@ Original invocation order. These headings preserve links to the previous single-
 ### `ocx provider edit`
 
 [State-changing task](01_surface_providers-models.md#ocx-provider-edit)
+
+### `ocx provider rename`
+
+[State-changing task](01_surface_providers-models.md#ocx-provider-rename)
 
 ### `ocx provider test`
 
@@ -1517,6 +1521,6 @@ Original invocation order. These headings preserve links to the previous single-
 
 ## Counts
 
-- declared capabilities: 367
-- of those, state-changing: 224
+- declared capabilities: 368
+- of those, state-changing: 225
 - head-resolved invocations: 2
