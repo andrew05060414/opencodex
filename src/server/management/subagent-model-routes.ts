@@ -12,12 +12,18 @@ import { inspectSubagentForceStatus } from "../../claude/subagent-force-status";
 import { jsonResponse } from "../auth-cors";
 import { isPlainRecord, fetchInitializedModels as fetchAllModels } from "./shared";
 import { readManagementJsonBody, rethrowManagementBodyTooLarge } from "./body";
+import { nativeSlugsReplacedByManualRow } from "./model-rows";
 
 /** Visible native and catalog slugs (including bare combo aliases) eligible for unified picker ordering. */
 function visiblePickerModels(models: CatalogModel[], config: OcxConfig): string[] {
-  const visibleNative = nativeModelRows(config)
+  const enabledNative = nativeModelRows(config)
     .filter(row => !row.disabled)
     .map(row => row.slug);
+  // `/api/models` replaces a bare native row with a manual OpenAI row of the same model; a
+  // bare candidate left here would have no row to resolve its native identity from, and the
+  // editors reject the whole candidate set when one candidate is unresolvable.
+  const replaced = nativeSlugsReplacedByManualRow(config, models, enabledNative);
+  const visibleNative = enabledNative.filter(slug => !replaced.has(slug));
   const visibleCatalog = filterCatalogVisibleModels(models, config)
     .map(catalogModelSlug);
   return [...new Set([...visibleNative, ...visibleCatalog])];

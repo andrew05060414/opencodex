@@ -20,6 +20,8 @@ import type { ManagementContext } from "../../src/server/management/context";
 import { deleteConfigTopLevelKey, loadConfig, saveConfigPreservingClaudeCode } from "../../src/config";
 import { configHasRebaseProvenance, configRebaseDeletionKeys, projectConfigRebaseProvenance } from "../../src/config/rebase-provenance";
 import type { OcxConfig } from "../../src/types";
+import { listManagementModelRows } from "../../src/server/management/model-rows";
+import { customPickerRows, pickerIdentityCoverage } from "../../src/cli/model-picker-ordering";
 
 function makeConfig(overrides: Partial<OcxConfig> = {}): OcxConfig {
   return { port: 10100, providers: {}, defaultProvider: "openai", ...overrides } as OcxConfig;
@@ -226,6 +228,49 @@ describe("picker updates preserve roster and persistence intent", () => {
     const hiddenPut = context(hiddenConfig, { pickerOrder: ["fast", "alpha/one"] });
     hiddenPut.deps.fetchAllModels = async () => comboRows;
     expect((await handleAgentSettingsRoutes(hiddenPut))?.status).toBe(400);
+  });
+  test("a manual OpenAI row replaces the bare native candidate, so every candidate has a model row (PX-2164)", async () => {
+    // /api/models swaps the bare native `gpt-5.6-sol` row for the manual `openai/gpt-5.6-sol` row.
+    // A candidate list that kept both left the bare id without a native identity row, which made
+    // the editors (GUI and `ocx models order`) reject the whole candidate set.
+    const config = makeConfig({
+      providers: {
+        openai: { adapter: "openai-responses", authMode: "forward", liveModels: false,
+          baseUrl: "https://chatgpt.com/backend-api/codex", models: [] },
+        alpha: { adapter: "openai-chat", baseUrl: "https://example.test/v1", apiKey: "k", models: ["one"], liveModels: false },
+      },
+      customModels: [{ id: "manual-sol", provider: "openai", modelId: "gpt-5.6-sol", contextWindow: 128_000 }],
+    });
+    const fetched = [{ provider: "alpha", id: "one" }, { provider: "openai", id: "gpt-5.6-sol", custom: true }];
+    const read = context(config, {});
+    read.req = new Request(read.url);
+    read.deps.fetchAllModels = async () => fetched;
+    const settings = await (await handleAgentSettingsRoutes(read))!.json() as {
+      pickerAvailable: string[]; pickerOrder: string[]; pickerOrderMode: null;
+    };
+    expect(settings.pickerAvailable).toContain("openai/gpt-5.6-sol");
+    expect(settings.pickerAvailable).not.toContain("gpt-5.6-sol");
+    // Other bare native rows are untouched by the replacement.
+    expect(settings.pickerAvailable).toContain("gpt-5.5");
+
+    // The real row projection the clients read: each candidate resolves to exactly one row.
+    const modelRows = await listManagementModelRows(config, { models: fetched });
+    expect(modelRows.some(row => row.namespaced === "gpt-5.6-sol")).toBe(false);
+    for (const id of settings.pickerAvailable) {
+      expect(modelRows.filter(row => row.namespaced === id).length).toBe(1);
+    }
+    expect(pickerIdentityCoverage(settings.pickerAvailable, modelRows)).toBe(true);
+    expect(customPickerRows(settings, modelRows)).not.toBeNull();
+
+    // PUT agrees with GET: the replaced bare id is rejected, the manual row and other natives save.
+    const bare = context(config, { pickerOrder: ["gpt-5.6-sol", "alpha/one"] });
+    bare.deps.fetchAllModels = async () => fetched;
+    expect((await handleAgentSettingsRoutes(bare))?.status).toBe(400);
+    const mixed = ["alpha/one", "gpt-5.5", "openai/gpt-5.6-sol"];
+    const save = context(config, { pickerOrder: mixed, pickerOrderMode: null });
+    save.deps.fetchAllModels = async () => fetched;
+    expect((await handleAgentSettingsRoutes(save))?.status).toBe(200);
+    expect(config.modelPickerOrder).toEqual(mixed);
   });
   test("a visible bare native id orders the complete picker; a disabled one is rejected (#6338)", async () => {
     const config = makeConfig({ subagentModels: ["keep"] });
