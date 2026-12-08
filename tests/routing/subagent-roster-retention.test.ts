@@ -261,6 +261,12 @@ describe("picker updates preserve roster and persistence intent", () => {
     }
     expect(pickerIdentityCoverage(settings.pickerAvailable, modelRows)).toBe(true);
     expect(customPickerRows(settings, modelRows)).not.toBeNull();
+    // A saved order that still names the replaced bare id (saved before the manual row existed)
+    // must stay editable: the stale id drops out instead of locking the editor.
+    const stale = customPickerRows({ ...settings, pickerOrder: ["gpt-5.6-sol", "alpha/one"] }, modelRows);
+    expect(stale).not.toBeNull();
+    expect(stale!.order).not.toContain("gpt-5.6-sol");
+    expect(stale!.order).toContain("openai/gpt-5.6-sol");
 
     // PUT agrees with GET: the replaced bare id is rejected, the manual row and other natives save.
     const bare = context(config, { pickerOrder: ["gpt-5.6-sol", "alpha/one"] });
