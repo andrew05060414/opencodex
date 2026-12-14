@@ -298,6 +298,47 @@ export function inheritedModelDefaultReasoningEffort(config: OcxConfig, provider
 }
 
 /**
+ * A manual custom row (config.customModels) owns its routed selector, so it replaces the bare
+ * native row of the same model: a bare `gpt-5.6-sol` row is dropped when a visible custom
+ * `openai/gpt-5.6-sol` exists. Account-qualified native rows carry a "/" and are never replaced.
+ * This is the single definition of that replacement; the picker candidate list below reuses it
+ * so `/api/subagent-models` never offers a bare native id that `/api/models` has no row for.
+ */
+function nativeRowReplacedByManualRow(
+  customNamespaced: ReadonlySet<string>,
+  row: { provider: string; id: string },
+): boolean {
+  return !row.id.includes("/") && customNamespaced.has(routedSlug(row.provider, row.id));
+}
+
+/** Namespaced slugs of manual rows that survive combo precedence (combos win on a slug clash). */
+function visibleManualRowSlugs(
+  config: Pick<OcxConfig, "customModels">,
+  publicModels: readonly CatalogModel[],
+): Set<string> {
+  const comboNamespaced = new Set(
+    publicModels.filter(model => model.provider === "combo").map(catalogModelSlug),
+  );
+  return new Set((config.customModels ?? [])
+    .map(cm => routedSlug(cm.provider, cm.modelId))
+    .filter(namespaced => !comboNamespaced.has(namespaced)));
+}
+
+/**
+ * Bare native slugs that `listManagementModelRows` replaces with a manual OpenAI row. The
+ * picker-order candidate set must exclude them: the editor resolves a candidate's identity
+ * from the model rows, and a candidate with no row is unresolvable (it locks the whole editor).
+ */
+export function nativeSlugsReplacedByManualRow(
+  config: Pick<OcxConfig, "customModels">,
+  models: readonly CatalogModel[],
+  nativeSlugs: readonly string[],
+): Set<string> {
+  const manual = visibleManualRowSlugs(config, uniqueCatalogModelsForPublicList([...models]));
+  return new Set(nativeSlugs.filter(slug => nativeRowReplacedByManualRow(manual, { provider: "openai", id: slug })));
+}
+
+/**
  * The exact row list `/api/models` returns. Extracted so `/api/client-config` exports the
  * models the GUI's Models tab shows — including this function's `disabled` computation,
  * which the export core (src/clients/config-export.ts) deliberately does not perform.
@@ -407,18 +448,15 @@ export async function listManagementModelRows(
       .filter(model => model.quotaInactiveReason !== undefined)
       .map(model => [catalogModelSlug(model), model.quotaInactiveReason!] as const),
   );
-  const comboNamespaced = new Set(
-    publicModels.filter(model => model.provider === "combo").map(catalogModelSlug),
-  );
+  // Custom metadata wins when a physical live/static row resolves to the same Codex-facing
+  // slug, while a combo keeps the same precedence it has in routing and /v1/models.
+  const customNamespaced = visibleManualRowSlugs(config, publicModels);
   const visibleCustomModels = customModels
-    .filter(model => !comboNamespaced.has(model.namespaced))
+    .filter(model => customNamespaced.has(model.namespaced))
     .map(model => {
       const quotaInactiveReason = quotaInactiveByNamespaced.get(model.namespaced);
       return quotaInactiveReason ? { ...model, quotaInactiveReason } : model;
     });
-  // Custom metadata wins when a physical live/static row resolves to the same Codex-facing
-  // slug, while a combo keeps the same precedence it has in routing and /v1/models.
-  const customNamespaced = new Set(visibleCustomModels.map(c => c.namespaced));
   // One catalog read for the whole roster. Every `catalogModelEfforts` call parses the catalog
   // file and scans it once per requested slug, so resolving these per row (and twice per row, as
   // the guard and the value) re-read the same file thousands of times on a large roster.
@@ -503,8 +541,7 @@ export async function listManagementModelRows(
   }).filter((row): row is ManagementModelRow => row !== null);
   // Manual OpenAI rows retain their routed selector but replace the bare dashboard row.
   // Account-qualified rows remain distinct, explicitly selected routes.
-  const visibleNative = native.filter(model => model.id.includes("/")
-    || !customNamespaced.has(routedSlug(model.provider, model.id)));
+  const visibleNative = native.filter(model => !nativeRowReplacedByManualRow(customNamespaced, model));
   const rows = [...visibleNative, ...dedupedRouted, ...customRowsWithExportMetadata];
   // Include disabled rows and configured aliases before the export visibility filter:
   // a hidden real `x--fast` must never become a synthetic selector for another model.
