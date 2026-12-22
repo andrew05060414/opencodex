@@ -162,6 +162,19 @@ function parseVisionSidecarTargets(
   return { targets };
 }
 
+/** True when `id` names an existing combo, compared case-insensitively. */
+function comboIdTaken(combos: OcxConfig["combos"], id: string): boolean {
+  const normalizedId = id.toLowerCase();
+  return Object.keys(combos ?? {}).some(existingId => existingId.toLowerCase() === normalizedId);
+}
+
+/** Aborts a createOnly save from inside the config lock when another request created the id first. */
+class ComboExistsError extends Error {}
+
+function comboExistsResponse(id: string): Response {
+  return jsonResponse({ error: `combo "${id}" already exists`, code: "combo_exists", field: "id" }, 409);
+}
+
 /** Handle the `/api/combos` management routes (list, save, delete and related combo endpoints), validating and preserving the opt-in quota signal fields; null when no route matches. */
 export async function handleComboRoutes(ctx: ManagementContext): Promise<Response | null> {
   const { req, url, config, deps, convergeCodexCatalog, syncClaudeAgentDefsBestEffort } = ctx;
@@ -212,15 +225,9 @@ export async function handleComboRoutes(ctx: ManagementContext): Promise<Respons
         return jsonResponse({ error: `combo "${id}" already exists` }, 400);
       }
     }
-    if (createOnly) {
-      const normalizedId = id.toLowerCase();
-      const collision = Object.keys(config.combos ?? {}).some(
-        existingId => existingId.toLowerCase() === normalizedId,
-      );
-      if (collision) {
-        return jsonResponse({ error: `combo "${id}" already exists`, code: "combo_exists", field: "id" }, 409);
-      }
-    }
+    // Fast path only: the authoritative createOnly check runs again inside the config lock,
+    // because two concurrent creates both pass this one before either commits.
+    if (createOnly && comboIdTaken(config.combos, id)) return comboExistsResponse(id);
     const {
       clearComboSelectionState,
       clearComboTargetCooldowns,
@@ -482,6 +489,8 @@ export async function handleComboRoutes(ctx: ManagementContext): Promise<Respons
     // declarations, and every migrated reference together, never partially.
     try {
       commitProviderPatch(config, () => {
+        // `nextCombos` was built from an earlier read; a create that committed since then must win.
+        if (createOnly && comboIdTaken(config.combos, id)) throw new ComboExistsError();
         config.combos = nextCombos;
         if (migratedModels.size > 0) {
           const migrateReference = (model: string): string => migratedModels.get(model) ?? model;
@@ -547,6 +556,7 @@ export async function handleComboRoutes(ctx: ManagementContext): Promise<Respons
         }
       }, deps.saveConfigPreservingClaudeCode ?? saveConfigPreservingClaudeCode);
     } catch (error) {
+      if (error instanceof ComboExistsError) return comboExistsResponse(id);
       if (!(error instanceof ConfigWritePublishedError)) {
         return jsonResponse({ error: "combo could not be saved" }, 500);
       }
