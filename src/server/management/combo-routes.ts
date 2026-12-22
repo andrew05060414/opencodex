@@ -189,8 +189,15 @@ export async function handleComboRoutes(ctx: ManagementContext): Promise<Respons
       return jsonResponse({ error: "id is required and must be a string" }, 400);
     }
     const id = body.id.trim();
+    if (body.createOnly !== undefined && typeof body.createOnly !== "boolean") {
+      return jsonResponse({ error: "createOnly must be a boolean" }, 400);
+    }
+    const createOnly = body.createOnly === true;
     let renameFrom: string | undefined;
     if (body.renameFrom !== undefined) {
+      if (createOnly) {
+        return jsonResponse({ error: "createOnly cannot be combined with renameFrom" }, 400);
+      }
       if (typeof body.renameFrom !== "string" || !body.renameFrom.trim()) {
         return jsonResponse({ error: "renameFrom must be a non-empty string" }, 400);
       }
@@ -203,6 +210,15 @@ export async function handleComboRoutes(ctx: ManagementContext): Promise<Respons
       }
       if (Object.hasOwn(config.combos ?? {}, id)) {
         return jsonResponse({ error: `combo "${id}" already exists` }, 400);
+      }
+    }
+    if (createOnly) {
+      const normalizedId = id.toLowerCase();
+      const collision = Object.keys(config.combos ?? {}).some(
+        existingId => existingId.toLowerCase() === normalizedId,
+      );
+      if (collision) {
+        return jsonResponse({ error: `combo "${id}" already exists`, code: "combo_exists", field: "id" }, 409);
       }
     }
     const {

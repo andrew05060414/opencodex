@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { handleComboRoutes } from "../../src/server/management/combo-routes";
+import { handleModelRoutes } from "../../src/server/management/model-routes";
+import type { OcxConfig } from "../../src/types";
+import { catalogConvergenceFactory } from "../../tests/helpers/catalog-convergence";
+import { clearClientResourceStoresForTests } from "../src/client-resource";
 import { en } from "../src/i18n/en";
 import { I18nContext, interpolate } from "../src/i18n/shared";
+import Routes from "../src/pages/Routes";
 import { RouteMergeModal } from "../src/pages/routes/RouteMergeModal";
 import { RouteModelRow } from "../src/pages/routes/RouteModelRow";
 import { RouteRecentRequests } from "../src/pages/routes/RouteRecentRequests";
+import { saveRouteCombo } from "../src/pages/routes/routes-api";
 import type {
   RouteComboItem,
   RouteModelRow as RouteModelCatalogRow,
@@ -15,14 +25,14 @@ import type {
   SameNameCandidate,
 } from "../src/pages/routes/routes-types";
 
-const DOM_GLOBALS = ["document", "window", "HTMLElement", "Node", "IS_REACT_ACT_ENVIRONMENT"] as const;
+const DOM_GLOBALS = ["document", "window", "HTMLElement", "HTMLInputElement", "Node", "IS_REACT_ACT_ENVIRONMENT"] as const;
 let prevDescriptors: Record<(typeof DOM_GLOBALS)[number], PropertyDescriptor | undefined>;
 let win: Window;
 let root: Root | null = null;
 let host: HTMLDivElement;
 const originalFetch = globalThis.fetch;
 
-beforeEach(() => {
+beforeEach(async () => {
   win = new Window({ url: "http://127.0.0.1/" });
   prevDescriptors = Object.fromEntries(
     DOM_GLOBALS.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -31,11 +41,13 @@ beforeEach(() => {
     document: { configurable: true, writable: true, value: win.document },
     window: { configurable: true, writable: true, value: win },
     HTMLElement: { configurable: true, writable: true, value: win.HTMLElement },
+    HTMLInputElement: { configurable: true, writable: true, value: win.HTMLInputElement },
     Node: { configurable: true, writable: true, value: win.Node },
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, writable: true, value: true },
   });
   host = win.document.createElement("div") as unknown as HTMLDivElement;
   win.document.body.appendChild(host as unknown as Node);
+  const { createRoot } = await import("react-dom/client");
   root = createRoot(host);
 });
 
@@ -311,5 +323,180 @@ describe("Routes cockpit DOM behavior", () => {
       submitBtn.click();
     });
     expect(calls).toEqual([["m1", "m2", "test-free"], ["m2"]]);
+  });
+
+  test("Routes page rejects concurrent creates from another client in both merge and single create without overwriting, while preserving edits", async () => {
+    clearClientResourceStoresForTests();
+    const prevHome = process.env.OPENCODEX_HOME;
+    const tempHome = mkdtempSync(join(tmpdir(), "ocx-routes-stale-"));
+    try {
+      process.env.OPENCODEX_HOME = tempHome;
+      const modelIds = ["m1", "m2", "test-free", "test:free", "free"];
+      const cfg: OcxConfig = {
+        port: 10100,
+        defaultProvider: "a",
+        providers: {
+          a: { adapter: "openai-chat", baseUrl: "https://example.invalid/v1", apiKey: "dummy", models: modelIds, liveModels: false },
+          b: { adapter: "openai-chat", baseUrl: "https://example.invalid/v1", apiKey: "dummy", models: modelIds, liveModels: false },
+        },
+        combos: {
+          free: {
+            strategy: "failover",
+            targets: [{ provider: "a", model: "m1" }, { provider: "b", model: "m2" }],
+          },
+        },
+      };
+      writeFileSync(join(tempHome, "config.json"), JSON.stringify(cfg));
+      const providersDto = ["a", "b"].map(name => ({ name, models: modelIds, authMode: "oauth", disabled: false }));
+      const modelsDto = providersDto.flatMap(p => p.models.map(id => ({ id, provider: p.name, disabled: false })));
+      const converge = catalogConvergenceFactory()();
+
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.pathname === "/api/providers") return Response.json(providersDto);
+        if (url.pathname === "/api/models") return Response.json(modelsDto);
+        if (url.pathname === "/api/request-history") return Response.json({ entries: [] });
+        if (url.pathname === "/api/logs") return Response.json({ logs: [] });
+        if (url.pathname === "/api/provider-quotas" || url.pathname === "/api/quota-pool") {
+          return Response.json({}, { status: 503 });
+        }
+        const ctx = {
+          req: new Request(url, init),
+          url,
+          config: cfg,
+          deps: {},
+          principal: "loopback-dashboard" as const,
+          convergeCodexCatalog: converge,
+          syncClaudeAgentDefsBestEffort: async () => {},
+        };
+        if (url.pathname === "/api/combos") {
+          return (await handleComboRoutes(ctx)) ?? Response.json({ error: "not found" }, { status: 404 });
+        }
+        if (url.pathname === "/api/model-visibility") {
+          return (await handleModelRoutes(ctx)) ?? Response.json({ error: "not found" }, { status: 404 });
+        }
+        return Response.json({ error: "unexpected" }, { status: 404 });
+      }) as typeof fetch;
+
+      await renderEl(createElement(Routes, { apiBase: "http://127.0.0.1" }));
+      await act(async () => {
+        await Bun.sleep(60);
+      });
+
+      // 1. Open merge modal: m1, m2, test-free are selected.
+      const toolbarButtons = host.querySelectorAll<HTMLButtonElement>(".routes-toolbar-actions button");
+      await act(async () => {
+        toolbarButtons[1]!.click();
+        await Bun.sleep(20);
+      });
+      const initialCheckedIds = Array.from(host.querySelectorAll(".routes-merge-item input:checked"))
+        .map(el => el.closest("li")?.querySelector("code")?.textContent);
+      expect(initialCheckedIds).toEqual(["combo/m1", "combo/m2", "combo/test-free"]);
+
+      // Another client creates `m1` first with custom config.
+      const concurrent = await saveRouteCombo("http://127.0.0.1", {
+        id: "m1",
+        model: "combo/m1",
+        alias: null,
+        nativeAlias: false,
+        displayName: null,
+        strategy: "round-robin",
+        stickyLimit: 7,
+        defaultEffort: null,
+        imageInput: "auto",
+        reasoningEffortMode: "strict",
+        targets: [
+          { provider: "b", model: "m2", lastResort: false },
+          { provider: "a", model: "m1", lastResort: false },
+        ],
+      });
+      expect(concurrent).toEqual({ ok: true });
+
+      // Submitting the stale merge modal must preserve `m1`, create `m2` & `test-free`, refresh, and report partial error.
+      const mergeSubmit = host.querySelector<HTMLButtonElement>(".routes-modal-foot button:last-child")!;
+      await act(async () => {
+        mergeSubmit.click();
+        await Bun.sleep(100);
+      });
+      expect(cfg.combos?.m1?.strategy).toBe("round-robin");
+      expect(cfg.combos?.m1?.stickyLimit).toBe(7);
+      expect(cfg.combos?.m1?.targets?.map(t => `${t.provider}/${t.model}`)).toEqual(["b/m2", "a/m1"]);
+      expect(cfg.combos?.m2).toBeDefined();
+      expect(cfg.combos?.["test-free"]).toBeDefined();
+      const mergeAlert = host.querySelector(".routes-modal [role=alert]")?.textContent ?? "";
+      expect(mergeAlert).toContain("Created 2, failed 1:");
+      expect(mergeAlert).toContain("m1");
+      expect(host.textContent).not.toContain("Created 3 routes.");
+      // Close merge modal and verify refreshed list includes `m1`, `m2`, `test-free`.
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>(".routes-modal-foot button:first-child")!.click();
+        await Bun.sleep(30);
+      });
+      expect(host.textContent).toContain("combo/m1");
+      expect(host.textContent).toContain("combo/m2");
+
+      // 2. Single create modal: another client creates `solo` after modal opens.
+      await act(async () => {
+        toolbarButtons[2]!.click();
+        await Bun.sleep(20);
+      });
+      const idInput = host.querySelector<HTMLInputElement>(".routes-create-form input[type=text]")!;
+      const valueSetter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")!.set!;
+      await act(async () => {
+        valueSetter.call(idInput, "solo");
+        idInput.dispatchEvent(new win.Event("input", { bubbles: true }) as unknown as Event);
+      });
+      expect(idInput.value).toBe("solo");
+      const externalSolo = await saveRouteCombo("http://127.0.0.1", {
+        id: "solo",
+        model: "combo/solo",
+        alias: null,
+        nativeAlias: false,
+        displayName: null,
+        strategy: "round-robin",
+        stickyLimit: 5,
+        defaultEffort: null,
+        imageInput: "auto",
+        reasoningEffortMode: "strict",
+        targets: [{ provider: "b", model: "m2", lastResort: false }],
+      });
+      expect(externalSolo).toEqual({ ok: true });
+
+      const createSubmit = host.querySelector<HTMLButtonElement>(".routes-modal-foot button:last-child")!;
+      await act(async () => {
+        createSubmit.click();
+        await Bun.sleep(100);
+      });
+      expect(cfg.combos?.solo?.strategy).toBe("round-robin");
+      expect(cfg.combos?.solo?.stickyLimit).toBe(5);
+      expect(host.querySelector(".routes-modal [role=alert]")?.textContent).toContain("already exists");
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>(".routes-modal-foot button:first-child")!.click();
+        await Bun.sleep(30);
+      });
+      expect(host.textContent).toContain("combo/solo");
+
+      // 3. Normal edit on existing route `m1` still works without createOnly rejection.
+      const normalEdit = await saveRouteCombo("http://127.0.0.1", {
+        id: "m1",
+        model: "combo/m1",
+        alias: null,
+        nativeAlias: false,
+        displayName: null,
+        strategy: "failover",
+        stickyLimit: 1,
+        defaultEffort: null,
+        imageInput: "auto",
+        reasoningEffortMode: "strict",
+        targets: [{ provider: "b", model: "m2", lastResort: false }],
+      });
+      expect(normalEdit).toEqual({ ok: true });
+      expect(cfg.combos?.m1?.strategy).toBe("failover");
+    } finally {
+      clearClientResourceStoresForTests();
+      if (prevHome === undefined) delete process.env.OPENCODEX_HOME;
+      else process.env.OPENCODEX_HOME = prevHome;
+      rmSync(tempHome, { recursive: true, force: true });
+    }
   });
 });

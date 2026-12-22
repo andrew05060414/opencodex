@@ -331,7 +331,8 @@ export async function refreshProviderQuotas(apiBase: string, signal?: AbortSigna
 export async function saveRouteCombo(
   apiBase: string,
   item: RouteComboItem,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  options?: { createOnly?: boolean },
+): Promise<{ ok: true } | { ok: false; error: string; conflict?: boolean }> {
   const weighted = item.strategy === "round-robin" || item.strategy === "random";
   const comboPayload: Record<string, unknown> = {
     targets: item.targets.map(target => ({
@@ -380,12 +381,17 @@ export async function saveRouteCombo(
     const res = await fetch(`${apiBase}/api/combos`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: item.id.trim(), combo: comboPayload }),
+      body: JSON.stringify({
+        id: item.id.trim(),
+        ...(options?.createOnly ? { createOnly: true } : {}),
+        combo: comboPayload,
+      }),
     });
     const data = await res.json().catch(() => null) as unknown;
     const err = str(rec(data)?.error);
+    const conflict = res.status === 409 || str(rec(data)?.code) === "combo_exists";
     if (!res.ok || err || rec(data)?.success !== true) {
-      return { ok: false, error: err || `HTTP ${res.status}` };
+      return { ok: false, error: err || `HTTP ${res.status}`, ...(conflict ? { conflict: true } : {}) };
     }
     return { ok: true };
   } catch (error) {

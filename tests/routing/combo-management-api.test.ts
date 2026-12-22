@@ -1641,6 +1641,71 @@ describe("combo management API", () => {
       expect(config.providers.a).toBeUndefined();
     });
   });
+
+  test("PUT /api/combos with createOnly rejects existing ids (case-insensitively) without overwriting while allowing normal edits", async () => {
+    await withTempHome(async () => {
+      const config = baseConfig({
+        combos: {
+          m1: {
+            strategy: "round-robin",
+            stickyLimit: 7,
+            targets: [
+              { provider: "b", model: "m2" },
+              { provider: "a", model: "m1" },
+            ],
+          },
+        },
+      });
+      saveConfig(config);
+      const beforeDisk = readFileSync(getConfigPath(), "utf8");
+
+      const conflict = await comboApi(config, "PUT", "/api/combos", {
+        id: "m1",
+        createOnly: true,
+        combo: { strategy: "failover", targets: [{ provider: "a", model: "m1" }] },
+      });
+      expect(conflict?.status).toBe(409);
+      expect(await responseJson(conflict)).toMatchObject({
+        code: "combo_exists",
+        field: "id",
+      });
+      expect(config.combos?.m1?.strategy).toBe("round-robin");
+      expect(config.combos?.m1?.stickyLimit).toBe(7);
+      expect(readFileSync(getConfigPath(), "utf8")).toBe(beforeDisk);
+
+      const caseConflict = await comboApi(config, "PUT", "/api/combos", {
+        id: "M1",
+        createOnly: true,
+        combo: { strategy: "failover", targets: [{ provider: "a", model: "m1" }] },
+      });
+      expect(caseConflict?.status).toBe(409);
+      expect(await responseJson(caseConflict)).toMatchObject({ code: "combo_exists" });
+
+      const badCombo = await comboApi(config, "PUT", "/api/combos", {
+        id: "m2",
+        renameFrom: "m1",
+        createOnly: true,
+        combo: { strategy: "failover", targets: [{ provider: "a", model: "m1" }] },
+      });
+      expect(badCombo?.status).toBe(400);
+
+      const created = await comboApi(config, "PUT", "/api/combos", {
+        id: "m2",
+        createOnly: true,
+        combo: { strategy: "failover", targets: [{ provider: "a", model: "m1" }, { provider: "b", model: "m2" }] },
+      });
+      expect(created?.status).toBe(200);
+      expect(config.combos?.m2?.targets).toHaveLength(2);
+
+      // Normal edit without createOnly still updates the existing route.
+      const updated = await comboApi(config, "PUT", "/api/combos", {
+        id: "m1",
+        combo: { strategy: "failover", targets: [{ provider: "a", model: "m1" }] },
+      });
+      expect(updated?.status).toBe(200);
+      expect(config.combos?.m1?.strategy).toBe("failover");
+    });
+  });
 });
 
 describe("supported disabled-provider activation", () => {

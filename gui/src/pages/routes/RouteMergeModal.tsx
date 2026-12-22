@@ -26,6 +26,7 @@ import type {
 export interface BatchCreateResult {
   created: number;
   createdIds?: string[];
+  conflictIds?: string[];
   failed: Array<{ id: string; error: string }>;
 }
 
@@ -61,6 +62,7 @@ export function RouteMergeModal({
     return set;
   }, [candidates, existingIds]);
   const [succeededComboIds, setSucceededComboIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [conflictedComboIds, setConflictedComboIds] = useState<ReadonlySet<string>>(() => new Set());
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => (
     new Set(defaultMergeSelectionKeys(candidates, existingIdSet))
   ));
@@ -76,16 +78,22 @@ export function RouteMergeModal({
 
   const isLocked = (cand: SameNameCandidate): boolean => {
     const idKey = cand.suggestedComboId.trim().toLowerCase();
-    return cand.alreadyExists || existingIdSet.has(idKey) || succeededComboIds.has(idKey);
+    return cand.alreadyExists
+      || existingIdSet.has(idKey)
+      || succeededComboIds.has(idKey)
+      || conflictedComboIds.has(idKey);
   };
 
   const chosenCandidates = useMemo(
     () => candidates.filter(c => {
       const idKey = c.suggestedComboId.trim().toLowerCase();
-      const locked = c.alreadyExists || existingIdSet.has(idKey) || succeededComboIds.has(idKey);
+      const locked = c.alreadyExists
+        || existingIdSet.has(idKey)
+        || succeededComboIds.has(idKey)
+        || conflictedComboIds.has(idKey);
       return selected.has(c.modelId) && !locked;
     }),
-    [candidates, selected, existingIdSet, succeededComboIds],
+    [candidates, selected, existingIdSet, succeededComboIds, conflictedComboIds],
   );
   const duplicateBatchIds = useMemo(
     () => findDuplicateBatchComboIds(chosenCandidates),
@@ -138,16 +146,29 @@ export function RouteMergeModal({
     const createdIdsThisRound = outcome.createdIds
       ? new Set(outcome.createdIds.map(id => id.trim().toLowerCase()))
       : new Set(items.map(item => item.id.trim().toLowerCase()).filter(id => !failedIds.has(id)));
+    const conflictIdsThisRound = new Set(
+      (outcome.conflictIds ?? []).map(id => id.trim().toLowerCase()),
+    );
     if (createdIdsThisRound.size > 0) {
       setSucceededComboIds(prev => {
         const next = new Set(prev);
         for (const id of createdIdsThisRound) next.add(id);
         return next;
       });
+    }
+    if (conflictIdsThisRound.size > 0) {
+      setConflictedComboIds(prev => {
+        const next = new Set(prev);
+        for (const id of conflictIdsThisRound) next.add(id);
+        return next;
+      });
+    }
+    if (createdIdsThisRound.size > 0 || conflictIdsThisRound.size > 0) {
       setSelected(prev => {
         const next = new Set(prev);
         for (const c of chosenCandidates) {
-          if (createdIdsThisRound.has(c.suggestedComboId.trim().toLowerCase())) {
+          const key = c.suggestedComboId.trim().toLowerCase();
+          if (createdIdsThisRound.has(key) || conflictIdsThisRound.has(key)) {
             next.delete(c.modelId);
           }
         }
@@ -162,8 +183,9 @@ export function RouteMergeModal({
   const excludedAll = useMemo(() => {
     const merged = new Set(existingIdSet);
     for (const id of succeededComboIds) merged.add(id);
+    for (const id of conflictedComboIds) merged.add(id);
     return merged;
-  }, [existingIdSet, succeededComboIds]);
+  }, [existingIdSet, succeededComboIds, conflictedComboIds]);
   const selectableKeys = useMemo(
     () => defaultMergeSelectionKeys(candidates, excludedAll),
     [candidates, excludedAll],

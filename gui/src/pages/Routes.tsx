@@ -89,6 +89,21 @@ export default function Routes({ apiBase }: { apiBase: string }) {
     return result;
   };
 
+  const handleCreateCombo = async (next: RouteComboItem): Promise<{ ok: boolean; error?: string }> => {
+    setSavingId(next.id);
+    const result = await saveRouteCombo(apiBase, next, { createOnly: true });
+    setSavingId(null);
+    if (result.ok) {
+      setBanner({ tone: "ok", msg: t("routes.saved") });
+      resource.refresh();
+      return result;
+    }
+    const msg = result.conflict ? t("routes.create.duplicateId") : result.error;
+    setBanner({ tone: "err", msg });
+    if (result.conflict) resource.refresh();
+    return { ok: false, error: msg };
+  };
+
   const handleQuickStrategy = (combo: RouteComboItem, strategy: RouteComboStrategy) => {
     void handleSaveCombo({ ...combo, strategy });
   };
@@ -139,6 +154,7 @@ export default function Routes({ apiBase }: { apiBase: string }) {
     const taken = new Set(existingIdLower);
     let created = 0;
     const createdIds: string[] = [];
+    const conflictIds: string[] = [];
     const failed: Array<{ id: string; error: string }> = [];
     for (const item of items) {
       const key = item.id.trim().toLowerCase();
@@ -147,23 +163,38 @@ export default function Routes({ apiBase }: { apiBase: string }) {
         continue;
       }
       if (taken.has(key)) {
+        conflictIds.push(item.id);
         failed.push({ id: item.id, error: t("routes.create.duplicateId") });
         continue;
       }
-      const res = await saveRouteCombo(apiBase, item);
+      const res = await saveRouteCombo(apiBase, item, { createOnly: true });
       if (res.ok) {
         created += 1;
         createdIds.push(item.id);
         taken.add(key);
       } else {
-        failed.push({ id: item.id, error: res.error });
+        if (res.conflict) {
+          conflictIds.push(item.id);
+          taken.add(key);
+        }
+        failed.push({
+          id: item.id,
+          error: res.conflict ? t("routes.create.duplicateId") : res.error,
+        });
       }
     }
-    if (created > 0) {
-      setBanner({ tone: "ok", msg: t("routes.merge.createdMsg", { count: created }) });
+    if (created > 0 || conflictIds.length > 0) {
       resource.refresh();
     }
-    return { created, createdIds, failed };
+    if (created > 0 && failed.length === 0) {
+      setBanner({ tone: "ok", msg: t("routes.merge.createdMsg", { count: created }) });
+    } else if (failed.length > 0) {
+      setBanner({
+        tone: "err",
+        msg: `${t("routes.merge.partialError", { created, failed: failed.length })} ${failed.map(f => `${f.id}: ${f.error}`).join("; ")}`,
+      });
+    }
+    return { created, createdIds, conflictIds, failed };
   };
 
   return (
@@ -277,7 +308,7 @@ export default function Routes({ apiBase }: { apiBase: string }) {
           existingIds={existingIdLower}
           providers={providers}
           models={models}
-          onCreate={handleSaveCombo}
+          onCreate={handleCreateCombo}
           onClose={() => setCreateOpen(false)}
         />
       )}
