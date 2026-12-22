@@ -33,7 +33,7 @@ export interface RouteComboItem {
   stickyLimit: number;
   cooldownMs?: number;
   waitForCooldownMs?: number;
-  cooldownWaitPolicy?: RouteCooldownWaitPolicy;
+  cooldownWaitPolicy?: RouteCooldownWaitPolicy | null;
   allowMeteredTargets?: boolean;
   defaultEffort: ComboEffort | null;
   defaultEffortMode?: "fallback" | "force";
@@ -51,6 +51,7 @@ export interface RouteProviderInfo {
   adapter?: string;
   baseUrl?: string;
   disabled: boolean;
+  hasApiKey?: boolean;
   authMode?: string;
   defaultModel?: string;
   models: string[];
@@ -119,6 +120,7 @@ export interface RouteRequestRow {
   requestedModel: string;
   provider: string;
   model: string;
+  resolvedModel?: string;
   surface?: string;
   apiKeyId?: string;
   status?: number;

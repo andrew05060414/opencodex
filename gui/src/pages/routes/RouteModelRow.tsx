@@ -12,6 +12,7 @@ import { RouteChannelEditor } from "./RouteChannelEditor";
 import { RouteStrategyMenu } from "./RouteStrategyMenu";
 import {
   buildProviderDisplayLabels,
+  classifyNoWindowQuotaState,
   formatComboDisplayName,
   formatContextTokens,
   pickDisplayQuotaWindows,
@@ -93,10 +94,15 @@ export function RouteModelRow({
       const acctSuffix = q && q.accountCount > 0 ? ` ${t("routes.accountCount", { count: q.accountCount })}` : "";
       const windows = pickDisplayQuotaWindows(q);
       if (windows.length === 0) {
-        if (q?.routingState === "exhausted") {
+        const anyTargetMetered = combo.targets.some(target => target.provider === provider && target.metered === true);
+        const state = classifyNoWindowQuotaState(q, anyTargetMetered);
+        if (state === "exhausted") {
           return { provider, text: `${name}${acctSuffix} ${t("routes.quotaExhausted")}`, tone: "bad" as const };
         }
-        return { provider, text: `${name}${acctSuffix} ${t("routes.quotaMetered")}`, tone: "unknown" as const };
+        if (state === "metered") {
+          return { provider, text: `${name}${acctSuffix} ${t("routes.quotaMetered")}`, tone: "unknown" as const };
+        }
+        return { provider, text: `${name}${acctSuffix} ${t("routes.quotaUnknown")}`, tone: "unknown" as const };
       }
       const winTexts = windows
         .filter(w => w.remainingPercent !== undefined)
@@ -114,7 +120,7 @@ export function RouteModelRow({
         tone: worstTone,
       };
     });
-  }, [uniqueProviders, providerLabels, quotas, t]);
+  }, [uniqueProviders, providerLabels, quotas, combo.targets, t]);
 
   return (
     <article className={`routes-model-card${expanded ? " expanded" : ""}${enabled ? "" : " disabled"}`}>
@@ -236,7 +242,7 @@ export function RouteModelRow({
 
       {expanded && (
         <RouteChannelEditor
-          key={`${combo.id}:${combo.targets.map(x => `${x.provider}/${x.model}:${x.lastResort ? 1 : 0}`).join("|")}:${combo.strategy}`}
+          key={`${combo.id}:${combo.targets.map(x => `${x.provider}/${x.model}:${x.lastResort ? 1 : 0}`).join("|")}:${combo.strategy}:${combo.stickyLimit}:${combo.waitForCooldownMs ?? 0}:${combo.cooldownWaitPolicy ?? ""}:${combo.defaultEffort ?? ""}`}
           combo={combo}
           providers={providers}
           models={models}

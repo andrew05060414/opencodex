@@ -71,7 +71,10 @@ export default function Routes({ apiBase }: { apiBase: string }) {
     () => sameNameCandidates.filter(c => !c.alreadyExists).length,
     [sameNameCandidates],
   );
-  const existingIds = useMemo(() => new Set(combos.map(c => c.id)), [combos]);
+  const existingIdLower = useMemo(
+    () => new Set(combos.map(c => c.id.trim().toLowerCase())),
+    [combos],
+  );
 
   const handleSaveCombo = async (next: RouteComboItem): Promise<{ ok: boolean; error?: string }> => {
     setSavingId(next.id);
@@ -128,18 +131,39 @@ export default function Routes({ apiBase }: { apiBase: string }) {
   };
 
   const handleBatchCreate = async (items: RouteComboItem[]) => {
+    const idCounts = new Map<string, number>();
+    for (const item of items) {
+      const key = item.id.trim().toLowerCase();
+      idCounts.set(key, (idCounts.get(key) ?? 0) + 1);
+    }
+    const taken = new Set(existingIdLower);
     let created = 0;
+    const createdIds: string[] = [];
     const failed: Array<{ id: string; error: string }> = [];
     for (const item of items) {
+      const key = item.id.trim().toLowerCase();
+      if ((idCounts.get(key) ?? 0) > 1) {
+        failed.push({ id: item.id, error: t("routes.merge.duplicateIdBadge") });
+        continue;
+      }
+      if (taken.has(key)) {
+        failed.push({ id: item.id, error: t("routes.create.duplicateId") });
+        continue;
+      }
       const res = await saveRouteCombo(apiBase, item);
-      if (res.ok) created += 1;
-      else failed.push({ id: item.id, error: res.error });
+      if (res.ok) {
+        created += 1;
+        createdIds.push(item.id);
+        taken.add(key);
+      } else {
+        failed.push({ id: item.id, error: res.error });
+      }
     }
     if (created > 0) {
       setBanner({ tone: "ok", msg: t("routes.merge.createdMsg", { count: created }) });
       resource.refresh();
     }
-    return { created, failed };
+    return { created, createdIds, failed };
   };
 
   return (
@@ -242,6 +266,7 @@ export default function Routes({ apiBase }: { apiBase: string }) {
         <RouteMergeModal
           candidates={sameNameCandidates}
           providers={providers}
+          existingIds={existingIdLower}
           onCreate={handleBatchCreate}
           onClose={() => setMergeOpen(false)}
         />
@@ -249,7 +274,7 @@ export default function Routes({ apiBase }: { apiBase: string }) {
 
       {createOpen && (
         <RouteCreateModal
-          existingIds={existingIds}
+          existingIds={existingIdLower}
           providers={providers}
           models={models}
           onCreate={handleSaveCombo}

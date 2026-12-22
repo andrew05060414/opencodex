@@ -110,6 +110,7 @@ function parseProvider(raw: unknown): RouteProviderInfo | null {
     adapter: str(r.adapter) || undefined,
     baseUrl: str(r.baseUrl) || undefined,
     disabled: r.disabled === true,
+    hasApiKey: r.hasApiKey === true,
     authMode: str(r.authMode) || undefined,
     defaultModel: str(r.defaultModel) || undefined,
     models,
@@ -166,6 +167,7 @@ function buildQuotaMap(
   providers: readonly RouteProviderInfo[],
 ): Record<string, RouteProviderQuota> {
   const map: Record<string, RouteProviderQuota> = {};
+  const quotaEndpointsOk = quotaPoolPayload !== null || providerQuotasPayload !== null;
   const poolProviders = Array.isArray(rec(quotaPoolPayload)?.providers)
     ? (rec(quotaPoolPayload)!.providers as unknown[])
     : [];
@@ -175,16 +177,18 @@ function buildQuotaMap(
     if (!provider || !p) continue;
     const accounts = Array.isArray(p.accounts) ? p.accounts : [];
     const availableAccounts = accounts.filter(acc => rec(acc)?.state === "available").length;
+    const allExhausted = accounts.length > 0 && accounts.every(acc => rec(acc)?.state === "exhausted");
     const pooled = rec(p.pooled);
     const windowsRaw = Array.isArray(pooled?.windows) ? pooled!.windows : [];
     const windows = windowsRaw.map(parseQuotaWindow).filter((w): w is RouteQuotaWindow => w !== null);
+    // Per src/quota-pool/contract.ts, an omitted window means unknown, never metered or 0%.
     map[provider] = {
       provider,
       accountCount: accounts.length,
       availableAccounts,
-      routingState: "unknown",
+      routingState: allExhausted ? "exhausted" : availableAccounts > 0 ? "available" : "unknown",
       windows,
-      hasMeteredHint: windows.length === 0,
+      hasMeteredHint: false,
     };
   }
   const reports = Array.isArray(rec(providerQuotasPayload)?.reports)
@@ -204,7 +208,7 @@ function buildQuotaMap(
       availableAccounts: 0,
       routingState: "unknown" as const,
       windows: [] as RouteQuotaWindow[],
-      hasMeteredHint: true,
+      hasMeteredHint: false,
     };
     const windows = [...existing.windows];
     if (windows.length === 0) {
@@ -249,18 +253,22 @@ function buildQuotaMap(
       ...existing,
       routingState,
       windows,
-      hasMeteredHint: windows.length === 0,
+      hasMeteredHint: false,
     };
   }
   for (const p of providers) {
     if (!map[p.name]) {
+      const isOAuthOrSubscription = p.authMode === "oauth" || p.authMode === "subscription";
+      const hasMeteredEvidence = quotaEndpointsOk
+        && !isOAuthOrSubscription
+        && (p.hasApiKey === true || p.authMode === "proxy");
       map[p.name] = {
         provider: p.name,
         accountCount: 0,
         availableAccounts: 0,
         routingState: "unknown",
         windows: [],
-        hasMeteredHint: p.authMode !== "oauth",
+        hasMeteredHint: hasMeteredEvidence,
       };
     }
   }
@@ -342,8 +350,11 @@ export async function saveRouteCombo(
     reasoningEffortMode: item.reasoningEffortMode,
     ...(item.strategy === "round-robin" ? { stickyLimit: item.stickyLimit } : {}),
     ...(item.cooldownMs !== undefined ? { cooldownMs: item.cooldownMs } : {}),
-    ...(item.waitForCooldownMs !== undefined ? { waitForCooldownMs: item.waitForCooldownMs } : {}),
-    ...(item.cooldownWaitPolicy ? { cooldownWaitPolicy: item.cooldownWaitPolicy } : {}),
+    // Explicitly send 0 / null so clearing these fields persists instead of inheriting prior values.
+    waitForCooldownMs: typeof item.waitForCooldownMs === "number" && Number.isFinite(item.waitForCooldownMs)
+      ? Math.max(0, Math.min(600_000, Math.round(item.waitForCooldownMs)))
+      : 0,
+    cooldownWaitPolicy: item.cooldownWaitPolicy === "before-last-resort" ? "before-last-resort" : null,
     ...(item.allowMeteredTargets === true ? { allowMeteredTargets: true } : {}),
     ...(item.alias ? { alias: item.alias } : {}),
     ...(item.nativeAlias ? { nativeAlias: true } : {}),
@@ -351,12 +362,18 @@ export async function saveRouteCombo(
     ...(item.description !== undefined ? { description: item.description } : {}),
     ...(item.defaultEffortMode ? { defaultEffortMode: item.defaultEffortMode } : {}),
     ...(item.strategy === "jev"
-      ? {
-          decisionProvider: item.decisionModel?.trim() ? null : (item.decisionProvider ?? null),
-          decisionModel: item.decisionModel?.trim() || null,
-          decisionTimeoutMs: item.decisionTimeoutMs ?? null,
-          ...(item.sessionPin !== undefined ? { sessionPin: item.sessionPin } : {}),
-        }
+      ? (() => {
+          const normalizedDecisionProvider = str(item.decisionProvider);
+          const decisionModel = str(item.decisionModel) || null;
+          return {
+            decisionProvider: decisionModel
+              ? null
+              : (normalizedDecisionProvider && normalizedDecisionProvider !== "jev" ? normalizedDecisionProvider : null),
+            decisionModel,
+            decisionTimeoutMs: item.decisionTimeoutMs ?? null,
+            ...(item.sessionPin !== undefined ? { sessionPin: item.sessionPin } : {}),
+          };
+        })()
       : {}),
   };
   try {
@@ -461,6 +478,7 @@ function parseRequestRow(raw: unknown, hasHistoryId: boolean): RouteRequestRow |
     requestedModel: str(r.requestedAlias) || str(r.requestedModel) || str(r.model) || "—",
     provider: str(r.provider),
     model: str(r.servedModel) || str(r.model),
+    resolvedModel: str(r.resolvedModel) || undefined,
     surface: str(r.surface) || undefined,
     apiKeyId: str(r.apiKeyId) || undefined,
     status: num(r.status),

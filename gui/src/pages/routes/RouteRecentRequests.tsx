@@ -19,8 +19,8 @@ import {
   formatCompactTokens,
   formatContextTokens,
   formatLatencyMs,
-  isRequestFailed,
   protocolModeFromTrace,
+  resolveFinalAttemptTarget,
   summarizeRequestBatch,
 } from "./routes-helpers";
 import type {
@@ -36,6 +36,7 @@ const POLL_MS = 4_000;
 
 function resolveRowContextWindow(
   row: RouteRequestRow,
+  decision: RouteDecisionDetail | null,
   combos: readonly RouteComboItem[],
   comboCatalogState: Readonly<Record<string, { contextWindow?: number }>>,
   models: readonly RouteModelRow[],
@@ -46,10 +47,11 @@ function resolveRowContextWindow(
     const cw = comboCatalogState[combo.id]?.contextWindow;
     if (typeof cw === "number" && cw > 0) return cw;
   }
-  const exact = models.find(m => m.provider === row.provider && m.id === row.model);
+  const actual = resolveFinalAttemptTarget(row, decision);
+  const exact = models.find(m => m.provider === actual.provider && m.id === actual.model);
   if (typeof exact?.contextWindow === "number" && exact.contextWindow > 0) return exact.contextWindow;
-  const prov = providers.find(p => p.name === row.provider);
-  return prov?.modelContextWindows?.[row.model] ?? prov?.contextWindow;
+  const prov = providers.find(p => p.name === actual.provider);
+  return prov?.modelContextWindows?.[actual.model] ?? prov?.contextWindow;
 }
 
 export function RouteRecentRequests({
@@ -169,14 +171,20 @@ export function RouteRecentRequests({
               <tbody>
                 {entries.map(row => {
                   const selected = selectedId === row.id;
-                  const failed = isRequestFailed(row);
-                  const { failedAttempts, switched, finalLabel } = extractAttemptTransitions(row);
+                  const rowDecision = decisionMap[row.id] ?? null;
+                  const summary = extractAttemptTransitions(row, rowDecision);
+                  const { transitions, failed, finalProvider, finalModel, finalStatus, finalErrorCode } = summary;
                   const mode = protocolModeFromTrace(row.protocolTrace);
                   const parsedTrace = parseProtocolTraceV1(row.protocolTrace);
                   const protoPath = parsedTrace ? protocolCompactLabel(parsedTrace, t) : null;
                   const hit = cacheHitRate(row);
                   const totalTok = (row.inputTokens ?? 0) + (row.outputTokens ?? 0);
                   const clientLabel = row.surface || row.apiKeyId || "";
+                  const finalProviderLabel = finalProvider ? formatProviderDisplayName(finalProvider, t) : "";
+                  const finalTargetDisplay = finalProviderLabel
+                    ? (finalModel ? `${finalProviderLabel} · ${finalModel}` : finalProviderLabel)
+                    : (finalModel || "—");
+                  const failureTag = failed ? (finalStatus ? String(finalStatus) : (finalErrorCode ?? "")) : "";
                   return (
                     <tr
                       key={row.id}
@@ -185,22 +193,34 @@ export function RouteRecentRequests({
                     >
                       <td className="mono text-caption muted">{formatClockTime(row.timestamp)}</td>
                       <td>
-                        <span className="mono text-control font-medium">{row.requestedModel}</span>
+                        <button
+                          type="button"
+                          className="routes-req-trigger"
+                          aria-expanded={selected}
+                          aria-label={t("routes.requests.toggleDetail", { model: row.requestedModel })}
+                        >
+                          <span className="mono text-control font-medium">{row.requestedModel}</span>
+                        </button>
                         {clientLabel && (
                           <span className="text-caption muted"> · {clientLabel}</span>
                         )}
                       </td>
                       <td className="text-control">
-                        {switched && failedAttempts.map((att, idx) => (
+                        {transitions.map((tr, idx) => (
                           <span key={`${row.id}-att-${idx}`}>
                             <span className="routes-attempt-failed muted">
-                              {att.provider ? formatProviderDisplayName(att.provider, t) : "—"}
-                              {att.status ? ` ${att.status}` : ""}
+                              {tr.attempt.provider ? formatProviderDisplayName(tr.attempt.provider, t) : "—"}
+                              {tr.attempt.status ? ` ${tr.attempt.status}` : ""}
                             </span>
-                            <span className="routes-chain-sep"> → </span>
+                            <span className="routes-chain-sep" aria-hidden="true">
+                              {tr.kind === "retry" ? " ↻ " : " → "}
+                            </span>
                           </span>
                         ))}
-                        <span>{finalLabel}</span>
+                        <span className={failed ? "routes-attempt-final-failed" : undefined}>
+                          {finalTargetDisplay}
+                          {failureTag ? ` ${failureTag}` : ""}
+                        </span>
                       </td>
                       <td>
                         {mode === "native" && (
@@ -240,7 +260,14 @@ export function RouteRecentRequests({
               row={selectedRow}
               decision={decisionMap[selectedRow.id] ?? null}
               loading={decisionLoadingId === selectedRow.id}
-              contextWindow={resolveRowContextWindow(selectedRow, combos, comboCatalogState, models, providers)}
+              contextWindow={resolveRowContextWindow(
+                selectedRow,
+                decisionMap[selectedRow.id] ?? null,
+                combos,
+                comboCatalogState,
+                models,
+                providers,
+              )}
             />
           )}
         </div>
@@ -263,12 +290,15 @@ function RouteRequestStory({
   const t = useT();
   const parsedTrace = parseProtocolTraceV1(row.protocolTrace);
   const protoPath = parsedTrace ? protocolCompactLabel(parsedTrace, t) : null;
-  const inputTotal = (row.inputTokens ?? 0) + (row.cacheReadInputTokens ?? 0) + (row.cacheCreationInputTokens ?? 0);
+  // OpenCodex inputTokens already includes cacheReadInputTokens and cacheCreationInputTokens.
+  const inputTotal = typeof row.inputTokens === "number" && Number.isFinite(row.inputTokens) && row.inputTokens > 0
+    ? row.inputTokens
+    : 0;
   const pct = contextWindow && inputTotal > 0 ? Math.min(100, Math.round((inputTotal / contextWindow) * 100)) : null;
   const excludedCandidates = (decision?.candidates ?? []).filter(c => (c.exclusions?.length ?? 0) > 0);
-  const failedAttempts = (row.attempts ?? []).filter((att, idx, arr) => (
-    (typeof att.status === "number" && att.status >= 400) || (idx < arr.length - 1 && arr.length > 1)
-  ));
+  const summary = extractAttemptTransitions(row, decision);
+  const finalTargetText = `${summary.finalProvider ? formatProviderDisplayName(summary.finalProvider, t) : "—"}${summary.finalModel ? ` · ${summary.finalModel}` : ""}`;
+  const finalFailureStatus = summary.finalStatus ? String(summary.finalStatus) : (summary.finalErrorCode ?? "error");
 
   return (
     <div className="routes-story-panel">
@@ -309,24 +339,29 @@ function RouteRequestStory({
               </li>
             );
           })}
-          {failedAttempts.map((att, idx) => (
+          {summary.transitions.map((tr, idx) => (
             <li key={`att-${idx}`} className="routes-story-step">
-              <span className="routes-dot dot-bad" aria-hidden="true" />
+              <span className={`routes-dot ${tr.kind === "retry" ? "dot-warn" : "dot-bad"}`} aria-hidden="true" />
               <span className="text-control">
-                {t("routes.story.failedAttempt", {
-                  target: `${att.provider ?? "?"}${att.model ? `/${att.model}` : ""}`,
-                  status: att.status ? String(att.status) : (att.errorCode ?? "error"),
+                {t(tr.kind === "retry" ? "routes.story.retriedAttempt" : "routes.story.failedAttempt", {
+                  target: `${tr.attempt.provider ?? "?"}${tr.attempt.model ? `/${tr.attempt.model}` : ""}`,
+                  status: tr.attempt.status ? String(tr.attempt.status) : (tr.attempt.errorCode ?? "error"),
                 })}
               </span>
             </li>
           ))}
           <li className="routes-story-step">
-            <span className={`routes-dot${isRequestFailed(row) ? " dot-bad" : " dot-ok"}`} aria-hidden="true" />
+            <span className={`routes-dot${summary.failed ? " dot-bad" : " dot-ok"}`} aria-hidden="true" />
             <span className="text-control">
-              {t("routes.story.answered", {
-                target: `${row.provider ? formatProviderDisplayName(row.provider, t) : "—"}${row.model ? ` · ${row.model}` : ""}`,
-                ttft: formatLatencyMs(row.firstOutputMs),
-              })}
+              {summary.failed
+                ? t("routes.story.failedFinal", {
+                    target: finalTargetText,
+                    status: finalFailureStatus,
+                  })
+                : t("routes.story.answered", {
+                    target: finalTargetText,
+                    ttft: formatLatencyMs(row.firstOutputMs),
+                  })}
             </span>
           </li>
         </ul>

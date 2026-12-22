@@ -13,6 +13,7 @@ import { IconArrowDown, IconArrowUp, IconGrip, IconPlus, IconTrash } from "../..
 import { formatProviderDisplayName } from "../../provider-icons";
 import {
   buildProviderDisplayLabels,
+  classifyNoWindowQuotaState,
   comboDraftDirty,
   formatContextTokens,
   formatResetRelative,
@@ -266,9 +267,12 @@ export function RouteChannelEditor({
                   </>
                 ) : (
                   <span className="text-caption muted">
-                    {quota?.routingState === "exhausted"
-                      ? t("routes.quotaExhausted")
-                      : t("routes.quotaMetered")}
+                    {(() => {
+                      const state = classifyNoWindowQuotaState(quota, target.metered === true);
+                      if (state === "exhausted") return t("routes.quotaExhausted");
+                      if (state === "metered") return t("routes.quotaMetered");
+                      return t("routes.quotaUnknown");
+                    })()}
                   </span>
                 )}
               </div>
@@ -373,20 +377,22 @@ export function RouteChannelEditor({
 
       {moreOpen && (
         <div className="routes-more-settings">
-          <label className="routes-pref-item">
-            <span className="text-label font-medium">{t("routes.editor.stickyLimit")}</span>
-            <input
-              type="number"
-              className="input mono"
-              min={1}
-              max={100}
-              value={draft.stickyLimit}
-              onChange={e => setDraft(prev => ({
-                ...prev,
-                stickyLimit: Math.max(1, Math.min(100, Math.round(Number(e.target.value) || 1))),
-              }))}
-            />
-          </label>
+          {draft.strategy === "round-robin" && (
+            <label className="routes-pref-item">
+              <span className="text-label font-medium">{t("routes.editor.stickyLimit")}</span>
+              <input
+                type="number"
+                className="input mono"
+                min={1}
+                max={100}
+                value={draft.stickyLimit}
+                onChange={e => setDraft(prev => ({
+                  ...prev,
+                  stickyLimit: Math.max(1, Math.min(100, Math.round(Number(e.target.value) || 1))),
+                }))}
+              />
+            </label>
+          )}
           <label className="routes-pref-item">
             <span className="text-label font-medium">{t("routes.editor.waitForCooldownMs")}</span>
             <input
@@ -398,7 +404,7 @@ export function RouteChannelEditor({
               value={draft.waitForCooldownMs ?? 0}
               onChange={e => {
                 const n = Math.round(Number(e.target.value) || 0);
-                setDraft(prev => ({ ...prev, waitForCooldownMs: n > 0 ? Math.min(600000, n) : undefined }));
+                setDraft(prev => ({ ...prev, waitForCooldownMs: n > 0 ? Math.min(600000, n) : 0 }));
               }}
             />
           </label>
@@ -423,7 +429,7 @@ export function RouteChannelEditor({
               value={draft.cooldownWaitPolicy ?? ""}
               onChange={e => setDraft(prev => ({
                 ...prev,
-                cooldownWaitPolicy: e.target.value === "before-last-resort" ? "before-last-resort" : undefined,
+                cooldownWaitPolicy: e.target.value === "before-last-resort" ? "before-last-resort" : null,
               }))}
             >
               <option value="">{t("routes.editor.cooldownPolicyDefault")}</option>

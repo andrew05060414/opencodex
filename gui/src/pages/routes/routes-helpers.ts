@@ -8,6 +8,7 @@ import type {
   RouteComboItem,
   RouteComboStrategy,
   RouteComboTarget,
+  RouteDecisionDetail,
   RouteModelRow,
   RouteProviderInfo,
   RouteProviderQuota,
@@ -141,16 +142,21 @@ export function pickDisplayQuotaWindows(quota: RouteProviderQuota | undefined): 
     .slice(0, 2);
 }
 
-export function cacheHitRate(row: Pick<RouteRequestRow, "inputTokens" | "cacheReadInputTokens" | "cacheCreationInputTokens">): number | null {
+export function classifyNoWindowQuotaState(
+  quota: RouteProviderQuota | undefined,
+  targetMetered = false,
+): "exhausted" | "metered" | "unknown" {
+  if (quota?.routingState === "exhausted") return "exhausted";
+  if (targetMetered || quota?.hasMeteredHint === true) return "metered";
+  return "unknown";
+}
+
+export function cacheHitRate(row: Pick<RouteRequestRow, "inputTokens" | "cacheReadInputTokens">): number | null {
   const read = row.cacheReadInputTokens;
   if (typeof read !== "number" || !Number.isFinite(read) || read < 0) return null;
   const input = typeof row.inputTokens === "number" && Number.isFinite(row.inputTokens) ? row.inputTokens : 0;
-  const write = typeof row.cacheCreationInputTokens === "number" && Number.isFinite(row.cacheCreationInputTokens)
-    ? row.cacheCreationInputTokens
-    : 0;
-  const total = input + read + write;
-  if (total <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round((read / total) * 100)));
+  if (input <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((read / input) * 100)));
 }
 
 export function isRequestFailed(row: Pick<RouteRequestRow, "status" | "terminalStatus" | "errorCode">): boolean {
@@ -159,21 +165,110 @@ export function isRequestFailed(row: Pick<RouteRequestRow, "status" | "terminalS
   return false;
 }
 
-export function extractAttemptTransitions(row: RouteRequestRow): {
+export interface RouteAttemptTransition {
+  attempt: RouteRequestAttempt;
+  kind: "retry" | "switch";
+  nextProvider?: string;
+  nextModel?: string;
+}
+
+export interface RouteAttemptSummary {
+  transitions: RouteAttemptTransition[];
   failedAttempts: RouteRequestAttempt[];
   switched: boolean;
+  retried: boolean;
+  failed: boolean;
+  finalProvider: string;
+  finalModel: string;
+  finalStatus?: number;
+  finalErrorCode?: string;
   finalLabel: string;
-} {
-  const attempts = row.attempts ?? [];
-  const failedAttempts = attempts.filter((attempt, idx) => {
-    const isLast = idx === attempts.length - 1;
-    if (typeof attempt.status === "number" && attempt.status >= 400) return true;
-    if (attempt.errorCode && !isLast) return true;
-    return !isLast && attempts.length > 1;
+}
+
+export function resolveFinalAttemptTarget(
+  row: Pick<RouteRequestRow, "provider" | "model" | "resolvedModel" | "attempts">,
+  decision?: RouteDecisionDetail | null,
+): { provider: string; model: string } {
+  const attempts = decision?.attempts && decision.attempts.length > 0
+    ? decision.attempts
+    : (row.attempts ?? []);
+  for (let i = attempts.length - 1; i >= 0; i -= 1) {
+    const att = attempts[i];
+    const p = att?.provider?.trim() ?? "";
+    if (p && p !== "combo") {
+      return {
+        provider: p,
+        model: att?.model?.trim() || row.resolvedModel || "",
+      };
+    }
+  }
+  const decisionProvider = decision?.finalProvider?.trim() ?? "";
+  const decisionModel = decision?.finalModel?.trim() ?? "";
+  if (decisionProvider && decisionProvider !== "combo") {
+    return {
+      provider: decisionProvider,
+      model: decisionModel || row.resolvedModel || (row.provider === "combo" ? "" : row.model),
+    };
+  }
+  if (decisionProvider) {
+    return {
+      provider: decisionProvider,
+      model: decisionModel || row.resolvedModel || row.model,
+    };
+  }
+  return {
+    provider: row.provider,
+    model: row.provider === "combo" && row.resolvedModel ? row.resolvedModel : row.model,
+  };
+}
+
+export function extractAttemptTransitions(
+  row: RouteRequestRow,
+  decision?: RouteDecisionDetail | null,
+): RouteAttemptSummary {
+  const attempts = decision?.attempts && decision.attempts.length > 0
+    ? decision.attempts
+    : (row.attempts ?? []);
+  const transitions: RouteAttemptTransition[] = [];
+  for (let i = 0; i < attempts.length - 1; i += 1) {
+    const cur = attempts[i]!;
+    const next = attempts[i + 1]!;
+    const sameTarget = (cur.provider ?? "").trim() === (next.provider ?? "").trim()
+      && (cur.model ?? "").trim() === (next.model ?? "").trim();
+    transitions.push({
+      attempt: cur,
+      kind: sameTarget ? "retry" : "switch",
+      nextProvider: next.provider,
+      nextModel: next.model,
+    });
+  }
+  const failedAttempts = transitions.map(tr => tr.attempt);
+  const switched = transitions.some(tr => tr.kind === "switch");
+  const retried = transitions.some(tr => tr.kind === "retry");
+  const failed = isRequestFailed({
+    status: decision?.outcome?.status ?? row.status,
+    terminalStatus: decision?.outcome?.terminalStatus ?? row.terminalStatus,
+    errorCode: decision?.outcome?.errorCode ?? row.errorCode,
   });
-  const switched = attempts.length > 1;
-  const finalLabel = row.provider ? (row.model ? `${row.provider} · ${row.model}` : row.provider) : row.model || "—";
-  return { failedAttempts, switched, finalLabel };
+  const final = resolveFinalAttemptTarget(row, decision);
+  const lastAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
+  const finalStatus = lastAttempt?.status ?? decision?.outcome?.status ?? row.status;
+  const finalErrorCode = lastAttempt?.errorCode ?? decision?.outcome?.errorCode ?? row.errorCode;
+  const finalLabel = final.provider
+    ? (final.model ? `${final.provider} · ${final.model}` : final.provider)
+    : final.model || "—";
+  return {
+    transitions,
+    failedAttempts,
+    switched,
+    retried,
+    failed,
+    finalProvider: final.provider,
+    finalModel: final.model,
+    finalStatus,
+    finalErrorCode,
+    finalLabel,
+  };
 }
 
 export function summarizeRequestBatch(entries: readonly RouteRequestRow[]): {
@@ -184,7 +279,7 @@ export function summarizeRequestBatch(entries: readonly RouteRequestRow[]): {
   let switched = 0;
   let errors = 0;
   for (const entry of entries) {
-    if ((entry.attempts?.length ?? 0) > 1) switched += 1;
+    if (extractAttemptTransitions(entry).switched) switched += 1;
     if (isRequestFailed(entry)) errors += 1;
   }
   return { total: entries.length, switched, errors };
@@ -237,13 +332,49 @@ export function routeTargetsEqual(a: readonly RouteComboTarget[], b: readonly Ro
 }
 
 export function comboDraftDirty(a: RouteComboItem, b: RouteComboItem): boolean {
+  const stickyDirty = (a.strategy === "round-robin" || b.strategy === "round-robin")
+    && a.stickyLimit !== b.stickyLimit;
   return a.strategy !== b.strategy
-    || a.stickyLimit !== b.stickyLimit
+    || stickyDirty
     || (a.cooldownMs ?? undefined) !== (b.cooldownMs ?? undefined)
-    || (a.waitForCooldownMs ?? undefined) !== (b.waitForCooldownMs ?? undefined)
-    || (a.cooldownWaitPolicy ?? undefined) !== (b.cooldownWaitPolicy ?? undefined)
+    || (a.waitForCooldownMs ?? 0) !== (b.waitForCooldownMs ?? 0)
+    || (a.cooldownWaitPolicy ?? null) !== (b.cooldownWaitPolicy ?? null)
     || (a.defaultEffort ?? null) !== (b.defaultEffort ?? null)
     || !routeTargetsEqual(a.targets, b.targets);
+}
+
+export function findDuplicateBatchComboIds(
+  candidates: readonly Pick<SameNameCandidate, "suggestedComboId">[],
+): string[] {
+  const counts = new Map<string, { display: string; count: number }>();
+  for (const cand of candidates) {
+    const key = cand.suggestedComboId.trim().toLowerCase();
+    if (!key) continue;
+    const entry = counts.get(key);
+    if (entry) entry.count += 1;
+    else counts.set(key, { display: cand.suggestedComboId.trim(), count: 1 });
+  }
+  return [...counts.values()]
+    .filter(entry => entry.count > 1)
+    .map(entry => entry.display)
+    .toSorted((a, b) => a.localeCompare(b));
+}
+
+export function defaultMergeSelectionKeys(
+  candidates: readonly SameNameCandidate[],
+  excludedComboIds: ReadonlySet<string> = new Set(),
+): string[] {
+  const takenComboIds = new Set<string>(
+    [...excludedComboIds].map(id => id.toLowerCase()),
+  );
+  const keys: string[] = [];
+  for (const cand of candidates) {
+    const idKey = cand.suggestedComboId.trim().toLowerCase();
+    if (cand.alreadyExists || takenComboIds.has(idKey)) continue;
+    takenComboIds.add(idKey);
+    keys.push(cand.modelId);
+  }
+  return keys;
 }
 
 export function sanitizeComboIdFromModel(modelId: string): string {

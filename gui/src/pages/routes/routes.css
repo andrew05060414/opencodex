@@ -658,6 +658,29 @@
 .routes-proto-tag.tone-warn { background: var(--amber-soft); color: var(--amber); }
 .routes-proto-tag.tone-bad { background: var(--red-soft); color: var(--red); }
 
+.routes-req-trigger {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.routes-req-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.routes-attempt-final-failed {
+  color: var(--red);
+  font-weight: 500;
+}
+
 .routes-story-panel {
   padding: var(--space-4);
   background: var(--raised);
@@ -803,6 +826,10 @@
 
 .routes-merge-item.exists {
   opacity: 0.72;
+}
+
+.routes-merge-item.conflict {
+  border-color: var(--red);
 }
 
 .routes-merge-label {

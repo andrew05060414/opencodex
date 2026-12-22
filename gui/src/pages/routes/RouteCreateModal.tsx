@@ -57,7 +57,8 @@ export function RouteCreateModal({
       setError(t("routes.create.invalidId"));
       return;
     }
-    if (existingIds.has(trimmed)) {
+    const normalized = trimmed.toLowerCase();
+    if ([...existingIds].some(existing => existing.trim().toLowerCase() === normalized)) {
       setError(t("routes.create.duplicateId"));
       return;
     }

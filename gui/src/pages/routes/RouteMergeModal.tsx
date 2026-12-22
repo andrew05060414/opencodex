@@ -10,6 +10,8 @@ import { IconX } from "../../icons";
 import { formatProviderDisplayName } from "../../provider-icons";
 import {
   buildProviderDisplayLabels,
+  defaultMergeSelectionKeys,
+  findDuplicateBatchComboIds,
   formatContextTokens,
   nextRouteTargetKey,
   ROUTE_STRATEGY_LABEL_KEYS,
@@ -21,15 +23,23 @@ import type {
   SameNameCandidate,
 } from "./routes-types";
 
+export interface BatchCreateResult {
+  created: number;
+  createdIds?: string[];
+  failed: Array<{ id: string; error: string }>;
+}
+
 export function RouteMergeModal({
   candidates,
   providers,
+  existingIds,
   onCreate,
   onClose,
 }: {
   candidates: readonly SameNameCandidate[];
   providers: readonly RouteProviderInfo[];
-  onCreate: (items: RouteComboItem[]) => Promise<{ created: number; failed: Array<{ id: string; error: string }> }>;
+  existingIds?: ReadonlySet<string>;
+  onCreate: (items: RouteComboItem[]) => Promise<BatchCreateResult>;
   onClose: () => void;
 }) {
   const t = useT();
@@ -40,32 +50,72 @@ export function RouteMergeModal({
     [providers, t],
   );
   const labelFor = (id: string) => providerLabels[id] ?? formatProviderDisplayName(id, t);
+  const existingIdSet = useMemo(() => {
+    const set = new Set<string>();
+    if (existingIds) {
+      for (const id of existingIds) set.add(id.trim().toLowerCase());
+    }
+    for (const c of candidates) {
+      if (c.alreadyExists) set.add(c.suggestedComboId.trim().toLowerCase());
+    }
+    return set;
+  }, [candidates, existingIds]);
+  const [succeededComboIds, setSucceededComboIds] = useState<ReadonlySet<string>>(() => new Set());
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => (
-    new Set(candidates.filter(c => !c.alreadyExists).map(c => c.suggestedComboId))
+    new Set(defaultMergeSelectionKeys(candidates, existingIdSet))
   ));
   const [strategy, setStrategy] = useState<RouteComboStrategy>("failover");
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ created: number; failed: Array<{ id: string; error: string }> } | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [result, setResult] = useState<BatchCreateResult | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
-  const toggle = (id: string) => {
+  const isLocked = (cand: SameNameCandidate): boolean => {
+    const idKey = cand.suggestedComboId.trim().toLowerCase();
+    return cand.alreadyExists || existingIdSet.has(idKey) || succeededComboIds.has(idKey);
+  };
+
+  const chosenCandidates = useMemo(
+    () => candidates.filter(c => {
+      const idKey = c.suggestedComboId.trim().toLowerCase();
+      const locked = c.alreadyExists || existingIdSet.has(idKey) || succeededComboIds.has(idKey);
+      return selected.has(c.modelId) && !locked;
+    }),
+    [candidates, selected, existingIdSet, succeededComboIds],
+  );
+  const duplicateBatchIds = useMemo(
+    () => findDuplicateBatchComboIds(chosenCandidates),
+    [chosenCandidates],
+  );
+  const duplicateBatchIdSet = useMemo(
+    () => new Set(duplicateBatchIds.map(id => id.toLowerCase())),
+    [duplicateBatchIds],
+  );
+
+  const toggle = (cand: SameNameCandidate) => {
+    if (isLocked(cand)) return;
+    setValidationError(null);
     setSelected(prev => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(cand.modelId)) next.delete(cand.modelId);
+      else next.add(cand.modelId);
       return next;
     });
   };
 
   const handleSubmit = async () => {
-    const chosen = candidates.filter(c => selected.has(c.suggestedComboId));
-    if (chosen.length === 0 || submitting) return;
+    if (chosenCandidates.length === 0 || submitting) return;
+    if (duplicateBatchIds.length > 0) {
+      setValidationError(t("routes.merge.duplicateIdsError", { ids: duplicateBatchIds.join(", ") }));
+      return;
+    }
+    setValidationError(null);
     setSubmitting(true);
-    const items: RouteComboItem[] = chosen.map(c => ({
+    const items: RouteComboItem[] = chosenCandidates.map(c => ({
       id: c.suggestedComboId,
       model: `combo/${c.suggestedComboId}`,
       alias: null,
@@ -84,12 +134,41 @@ export function RouteMergeModal({
       })),
     }));
     const outcome = await onCreate(items);
+    const failedIds = new Set(outcome.failed.map(f => f.id.trim().toLowerCase()));
+    const createdIdsThisRound = outcome.createdIds
+      ? new Set(outcome.createdIds.map(id => id.trim().toLowerCase()))
+      : new Set(items.map(item => item.id.trim().toLowerCase()).filter(id => !failedIds.has(id)));
+    if (createdIdsThisRound.size > 0) {
+      setSucceededComboIds(prev => {
+        const next = new Set(prev);
+        for (const id of createdIdsThisRound) next.add(id);
+        return next;
+      });
+      setSelected(prev => {
+        const next = new Set(prev);
+        for (const c of chosenCandidates) {
+          if (createdIdsThisRound.has(c.suggestedComboId.trim().toLowerCase())) {
+            next.delete(c.modelId);
+          }
+        }
+        return next;
+      });
+    }
     setResult(outcome);
     setSubmitting(false);
     if (outcome.failed.length === 0) onClose();
   };
 
-  const selectableCount = candidates.filter(c => !c.alreadyExists).length;
+  const excludedAll = useMemo(() => {
+    const merged = new Set(existingIdSet);
+    for (const id of succeededComboIds) merged.add(id);
+    return merged;
+  }, [existingIdSet, succeededComboIds]);
+  const selectableKeys = useMemo(
+    () => defaultMergeSelectionKeys(candidates, excludedAll),
+    [candidates, excludedAll],
+  );
+  const selectableCount = selectableKeys.length;
 
   return (
     <dialog
@@ -130,14 +209,20 @@ export function RouteMergeModal({
               <button
                 type="button"
                 className="link-btn text-caption"
-                onClick={() => setSelected(new Set(candidates.filter(c => !c.alreadyExists).map(c => c.suggestedComboId)))}
+                onClick={() => {
+                  setValidationError(null);
+                  setSelected(new Set(selectableKeys));
+                }}
               >
                 {t("routes.merge.selectNew", { count: selectableCount })}
               </button>
               <button
                 type="button"
                 className="link-btn text-caption"
-                onClick={() => setSelected(new Set())}
+                onClick={() => {
+                  setValidationError(null);
+                  setSelected(new Set());
+                }}
               >
                 {t("routes.merge.clearAll")}
               </button>
@@ -146,22 +231,34 @@ export function RouteMergeModal({
 
           <ul className="routes-merge-list">
             {candidates.map(cand => {
-              const checked = selected.has(cand.suggestedComboId);
+              const idKey = cand.suggestedComboId.trim().toLowerCase();
+              const alreadyCreatedNow = succeededComboIds.has(idKey);
+              const locked = isLocked(cand);
+              const checked = !locked && selected.has(cand.modelId);
+              const hasConflict = checked && duplicateBatchIdSet.has(idKey);
               return (
-                <li key={cand.suggestedComboId} className={`routes-merge-item${cand.alreadyExists ? " exists" : ""}`}>
+                <li
+                  key={cand.modelId}
+                  className={`routes-merge-item${locked ? " exists" : ""}${hasConflict ? " conflict" : ""}`}
+                >
                   <label className="routes-merge-label">
                     <input
                       type="checkbox"
                       checked={checked}
-                      disabled={submitting}
-                      onChange={() => toggle(cand.suggestedComboId)}
+                      disabled={submitting || locked}
+                      onChange={() => toggle(cand)}
                     />
                     <div className="routes-merge-body">
                       <div className="routes-merge-top">
                         <span className="mono text-control font-medium">{cand.modelId}</span>
                         <code className="mono text-micro muted">combo/{cand.suggestedComboId}</code>
-                        {cand.alreadyExists && (
+                        {alreadyCreatedNow ? (
+                          <span className="routes-status-pill text-micro">{t("routes.merge.createdBadge")}</span>
+                        ) : locked ? (
                           <span className="routes-status-pill text-micro">{t("routes.merge.exists")}</span>
+                        ) : null}
+                        {hasConflict && (
+                          <span className="routes-status-pill text-micro">{t("routes.merge.duplicateIdBadge")}</span>
                         )}
                       </div>
                       <div className="routes-merge-providers text-caption muted">
@@ -193,6 +290,12 @@ export function RouteMergeModal({
         </>
       )}
 
+      {(duplicateBatchIds.length > 0 || validationError) && (
+        <div className="routes-editor-error text-caption" role="alert">
+          {validationError ?? t("routes.merge.duplicateIdsError", { ids: duplicateBatchIds.join(", ") })}
+        </div>
+      )}
+
       {result && result.failed.length > 0 && (
         <div className="routes-editor-error text-caption" role="alert">
           {t("routes.merge.partialError", {
@@ -211,12 +314,12 @@ export function RouteMergeModal({
         <button
           type="button"
           className="btn btn-sm"
-          disabled={submitting || selected.size === 0}
+          disabled={submitting || chosenCandidates.length === 0 || duplicateBatchIds.length > 0}
           onClick={() => { void handleSubmit(); }}
         >
           {submitting
             ? t("routes.saving")
-            : t("routes.merge.create", { count: selected.size })}
+            : t("routes.merge.create", { count: chosenCandidates.length })}
         </button>
       </div>
     </dialog>
