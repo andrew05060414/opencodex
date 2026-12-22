@@ -6,6 +6,7 @@ export type Page =
   | "dashboard"
   | "startup"
   | "providers"
+  | "routes"
   | "models"
   | "subagents"
   | "advisor"
@@ -23,6 +24,7 @@ export const VALID_PAGES = new Set<Page>([
   "dashboard",
   "startup",
   "providers",
+  "routes",
   "models",
   "subagents",
   "advisor",
