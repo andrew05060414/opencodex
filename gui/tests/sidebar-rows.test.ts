@@ -27,13 +27,14 @@ test("the sidebar is twelve group rows in two tiers, owning every sidebar page o
   expect(NAV_TIERS.map(entry => entry.tier)).toEqual(["daily", "advanced"]);
   // The exact rows, in order. A count alone would pass if a row were swapped for another.
   expect(NAV_GROUPS.map(group => [group.id, group.tier])).toEqual([
-    ["home", "daily"], ["connect", "daily"], ["providers", "daily"], ["models", "daily"], ["accounts", "daily"], ["subagents", "daily"], ["usage-logs", "daily"], ["privacy", "daily"], ["remote", "daily"],
+    ["home", "daily"], ["connect", "daily"], ["providers", "daily"], ["models", "daily"], ["routes", "daily"], ["accounts", "daily"], ["subagents", "daily"], ["usage-logs", "daily"], ["privacy", "daily"], ["remote", "daily"],
     ["proxy", "advanced"], ["advisor", "advanced"], ["advanced", "advanced"],
   ]);
   expect(Object.fromEntries(NAV_GROUPS.map(group => [group.id, [...group.pages]]))).toEqual({
     // Startup is a Home tab.
     home: ["home", "startup"],
     models: ["models"],
+    routes: ["routes"],
     accounts: ["codex-set"],
     // Providers sits on its own row under Route.
     providers: ["providers"],

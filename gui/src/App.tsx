@@ -6,6 +6,7 @@ import SetupHub from "./pages/SetupHub";
 import AdvancedHub from "./pages/AdvancedHub";
 import Providers from "./pages/Providers";
 import Models from "./pages/Models";
+import Routes from "./pages/Routes";
 import Advisor from "./pages/Advisor";
 import Subagents from "./pages/Subagents";
 import Logs from "./pages/Logs";
@@ -63,6 +64,7 @@ const PAGE_TKEY: Record<Page, TKey> = {
   startup: "nav.startup",
   providers: "nav.providers",
   models: "nav.models",
+  routes: "nav.routes",
   subagents: "nav.subagents",
   advisor: "nav.advisor",
   logs: "nav.logs",
@@ -697,6 +699,7 @@ export default function App() {
                 {page === "startup" && <Startup apiBase={sharedBase} machineApiBase={machineBase} connected={targets.connected} />}
                 {page === "providers" && <Providers apiBase={sharedBase} targetKey={sharedTarget.key} targetLabel={sharedTarget.label} />}
                 {page === "models" && <Models key={sharedBase} apiBase={sharedBase} restartEpoch={codexRestartEpoch} connected={targets.connected} catalogSyncedAt={targets.catalogSyncedAt} reportRestart={report} />}
+                {page === "routes" && <Routes key={sharedBase} apiBase={sharedBase} />}
                 {page === "subagents" && <Subagents key={sharedBase} apiBase={sharedBase} />}
                 {page === "advisor" && <Advisor key={sharedBase} apiBase={sharedBase} />}
                 {page === "logs" && <Logs apiBase={sharedBase} />}
