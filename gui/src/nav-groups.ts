@@ -20,6 +20,7 @@ import { IconActivity, IconBot, IconBoxes, IconCodex, IconGrid, IconList, IconMo
 export type NavGroupId =
   | "home"
   | "models"
+  | "routes"
   | "providers"
   | "accounts"
   | "subagents"
@@ -63,6 +64,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   // since adding a provider is the step that gives a route somewhere to go.
   { id: "providers", tier: "daily", tkey: "nav.providers", Icon: IconPlug, pages: ["providers"] },
   { id: "models", tier: "daily", tkey: "nav.models", Icon: IconBoxes, pages: ["models"] },
+  { id: "routes", tier: "daily", tkey: "nav.routes", Icon: IconRoute, pages: ["routes"] },
   // Codex's account pool: which account is serving and how much it has left.
   { id: "accounts", tier: "daily", tkey: "shellV2.navAccounts", Icon: IconCodex, pages: ["codex-set"] },
   // Which model a helper agent runs on is changed as often as the main model.
