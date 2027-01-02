@@ -162,8 +162,7 @@ proxy bound to loopback.
 
 ## Dashboard
 
-The dashboard opens on **Home**. Its sidebar groups pages into **Everyday** and
-**Fine-tuning**. **Route** opens client integrations and has a separate setup tab. Bookmarks to
+The dashboard opens on **Home**. Its sidebar pins **Home** at the top and groups pages into four sections: **Providers & Accounts**, **Routes & Models**, **Clients & Usage**, and **System & Settings**. **Clients & Sync** opens client integrations and has a separate setup tab. Bookmarks to
 the retired `/classic` routes receive an HTTP 302 redirect to `/`.
 
 The sidebar rows described under [Dashboard layout](#dashboard-layout) are the modern
@@ -174,13 +173,19 @@ dashboard's.
 On viewports wider than `760px`, collapsing the sidebar (via the top strip toggle or `Cmd+B` on macOS / `Ctrl+B` on Windows and Linux in the desktop app) shrinks the navigation column from `232px` to a persistent `56px` left icon rail rather than hiding navigation:
 
 - **Top mark and toggle**: Windows, Linux, and browser sessions center the brand mark in the `56px` top strip and place the expand toggle at the bottom of the rail. macOS desktop keeps traffic lights and the collapse toggle in the top strip.
-- **Navigation and Search**: The rail centers the menu search button (`Cmd+K` / `Ctrl+K`, closed with `Escape`, the close button, or clicking outside) above centered **Everyday** route icons with tooltips and a left active indicator bar.
-- **Fine-tuning flyout**: Selecting the collapsed **Fine-tuning** button opens a portaled menu listing **Proxy details**, **Engine & runtime**, **Advisor**, and **All settings** with arrow-key navigation, `Tab` exit, and `Escape` dismissal.
+- **Navigation and Search**: The rail centers the menu search button (`Cmd+K` / `Ctrl+K`, closed with `Escape`, the close button, or clicking outside) above centered route icons across **Home**, **Providers & Accounts**, **Routes & Models**, **Clients & Usage**, and **System & Settings** with tooltips and a left active indicator bar.
 - **Footer popovers**: Condensed **Proxy** and **Preferences & links** (`...`) buttons open portaled popovers containing proxy status/controls (including stopping and reloading labels), the language picker, theme switch, GitHub/version row, and update indicator. Narrow screens (`760px` and below) keep the slide-out mobile drawer.
 
 ## Dashboard layout
 
-The sidebar has eight daily rows in order: **Home**, **Route**, **Providers**, **Models**, **Accounts & limits**, **Subagents**, **Usage & Logs**, and **Remote Link**. A second **Fine-tuning** tier contains **Proxy details**, **Engine & runtime** (`#engine`), **Advisor**, and **All settings**. **Home** includes Startup (`#startup`). **Route** opens client integrations and includes the setup checklist plus Claude as a tab. **Providers** opens provider configuration, while **Models** manages the model catalog. **Accounts & limits** is the Codex account pool. **Subagents** opens Subagents. **Usage & Logs** groups Usage, Logs, Sessions, and Storage. **Remote Link** groups Remote Link (`#remote`) and Remote Workspace (`#remote-workspace`, when available). Preserved URLs include `#codex-set`, `#claude`, `#claude/code`, and `#claude/desktop`; the former `#claude/settings` bookmark opens Code, and the former `#claude/account` bookmark redirects to `#providers?provider=anthropic&tab=accounts`.
+The sidebar pins **Home** and organizes the remaining rows into four sections:
+
+- **Providers & Accounts**: **Providers** (provider configuration) and **Accounts & limits** (Codex account pool).
+- **Routes & Models**: **Models** (model catalog), **Subagents**, and **Advisor**.
+- **Clients & Usage**: **Clients & Sync** (client integrations, setup checklist, and Claude tab), **Usage & Logs** (Usage, Logs, Sessions, and Storage), and **Remote Link** (Remote Link `#remote` and Remote Workspace `#remote-workspace`, when available).
+- **System & Settings**: **Engine & runtime** (`#engine`), **Proxy details** (including Startup `#startup`), and **All settings**.
+
+Preserved URLs include `#codex-set`, `#claude`, `#claude/code`, and `#claude/desktop`; the former `#claude/settings` bookmark opens Code, and the former `#claude/account` bookmark redirects to `#providers?provider=anthropic&tab=accounts`.
 
 Responses first-output timing includes streamed function arguments and custom-tool input, as well
 as text and reasoning. A tool-only turn can therefore have a first-output time even without prose.
@@ -289,7 +294,7 @@ to save an incomplete snapshot; choose another order or repair the history befor
 
 ### Engine & runtime
 
-Open **Fine-tuning → Engine & runtime** (`#engine`) — also reachable from the collapsed **Fine-tuning** flyout and menu search — to inspect a read-only snapshot from `GET /api/system/runtime` and `GET /api/feature-safety`.
+Open **System & Settings → Engine & runtime** (`#engine`) — also reachable from the collapsed icon rail and menu search — to inspect a read-only snapshot from `GET /api/system/runtime` and `GET /api/feature-safety`.
 
 Bun TypeScript (`ts`) remains the default runtime. The **Switch engine (locked)** control stays locked on this screen and displays server-supplied `blockers[]` verbatim rather than computing eligibility in the browser.
 
