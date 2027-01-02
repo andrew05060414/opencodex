@@ -14,6 +14,8 @@ import { hardenSecretPath } from "../../lib/windows-secret-acl";
 import { openUsageLedger, type UsageLogRevision } from "../ledger-file";
 
 export const USAGE_INDEX_SCHEMA_VERSION = 1;
+export const USAGE_INDEX_MIN_READER_VERSION = 1;
+export const USAGE_INDEX_OLDEST_READABLE_SCHEMA_VERSION = 1;
 export const USAGE_INDEX_DB_FILENAME = "usage-index.sqlite";
 const USAGE_INDEX_BUSY_TIMEOUT_MS = 250;
 const USAGE_INDEX_RETAINED_WAL_LIMIT_BYTES = 4 * 1024 * 1024;
@@ -21,6 +23,8 @@ const USAGE_INDEX_POST_BULK_MARKER = "-- POST_BULK_INDEXES";
 
 const USAGE_INDEX_META_KEYS = {
   schemaVersion: "schema_version",
+  minReaderVersion: "min_reader_version",
+  generation: "generation",
   sourcePath: "source_path",
   sourceDev: "source_dev",
   sourceIno: "source_ino",
@@ -44,8 +48,17 @@ const USAGE_INDEX_META_KEYS = {
 
 export type UsageIndexTornSuffix = "none" | "invalid" | "oversized" | "unknown";
 
+export type UsageIndexCompatibilityStatus =
+  | "compatible"
+  | "compatible_upgrade"
+  | "incompatible_schema"
+  | "incompatible_too_old"
+  | "incompatible_newer_reader_required";
+
 export interface UsageIndexMeta {
   schemaVersion: number;
+  minReaderVersion: number;
+  generation: string;
   revision: UsageLogRevision | null;
   indexedOffset: number;
   boundaryDigest: string;
@@ -230,6 +243,8 @@ function parseTornSuffix(value: string): UsageIndexTornSuffix {
 export function emptyUsageIndexMeta(): UsageIndexMeta {
   return {
     schemaVersion: USAGE_INDEX_SCHEMA_VERSION,
+    minReaderVersion: USAGE_INDEX_MIN_READER_VERSION,
+    generation: "",
     revision: null,
     indexedOffset: 0,
     boundaryDigest: createHash("sha256").digest("hex"),
@@ -260,8 +275,13 @@ export function readUsageIndexMeta(db: Database): UsageIndexMeta {
     : null;
   const minRaw = readUsageIndexMetaValue(db, USAGE_INDEX_META_KEYS.minTimestamp);
   const maxRaw = readUsageIndexMetaValue(db, USAGE_INDEX_META_KEYS.maxTimestamp);
+  const schemaVersion = readMetaNumber(db, USAGE_INDEX_META_KEYS.schemaVersion);
+  const rawMinReader = readMetaNumber(db, USAGE_INDEX_META_KEYS.minReaderVersion);
+  const minReaderVersion = rawMinReader > 0 ? rawMinReader : schemaVersion;
   return {
-    schemaVersion: readMetaNumber(db, USAGE_INDEX_META_KEYS.schemaVersion),
+    schemaVersion,
+    minReaderVersion,
+    generation: readUsageIndexMetaValue(db, USAGE_INDEX_META_KEYS.generation),
     revision,
     indexedOffset: readMetaNumber(db, USAGE_INDEX_META_KEYS.indexedOffset),
     boundaryDigest: readUsageIndexMetaValue(db, USAGE_INDEX_META_KEYS.boundaryDigest),
@@ -280,6 +300,8 @@ export function readUsageIndexMeta(db: Database): UsageIndexMeta {
 export function writeUsageIndexMeta(db: Database, meta: UsageIndexMeta): void {
   const entries: ReadonlyArray<readonly [string, string | number]> = [
     [USAGE_INDEX_META_KEYS.schemaVersion, meta.schemaVersion],
+    [USAGE_INDEX_META_KEYS.minReaderVersion, meta.minReaderVersion > 0 ? meta.minReaderVersion : meta.schemaVersion],
+    [USAGE_INDEX_META_KEYS.generation, meta.generation],
     [USAGE_INDEX_META_KEYS.sourcePath, meta.revision?.path ?? ""],
     [USAGE_INDEX_META_KEYS.sourceDev, meta.revision?.dev ?? ""],
     [USAGE_INDEX_META_KEYS.sourceIno, meta.revision?.ino ?? ""],
@@ -332,10 +354,23 @@ export function classifyUsageIndexDatabase(db: Database): "fresh" | "ours" | "fo
   return set.has("schema_meta") && set.has("usage_rows") && set.has("usage_providers") ? "ours" : "foreign";
 }
 
-export function usageIndexSchemaIsCurrent(db: Database): boolean {
+export function classifyUsageIndexCompatibility(db: Database): UsageIndexCompatibilityStatus {
   const tables = new Set(listUsageIndexTables(db));
-  if (!REQUIRED_TABLES.every(table => tables.has(table))) return false;
-  return readMetaNumber(db, USAGE_INDEX_META_KEYS.schemaVersion) === USAGE_INDEX_SCHEMA_VERSION;
+  if (!REQUIRED_TABLES.every(table => tables.has(table))) return "incompatible_schema";
+  const schemaVersion = readMetaNumber(db, USAGE_INDEX_META_KEYS.schemaVersion);
+  if (!Number.isInteger(schemaVersion)) return "incompatible_schema";
+  if (schemaVersion < USAGE_INDEX_OLDEST_READABLE_SCHEMA_VERSION) return "incompatible_too_old";
+  const rawMinReader = readMetaNumber(db, USAGE_INDEX_META_KEYS.minReaderVersion);
+  if (rawMinReader !== 0 && !Number.isInteger(rawMinReader)) return "incompatible_schema";
+  const minReaderVersion = rawMinReader > 0 ? rawMinReader : schemaVersion;
+  if (minReaderVersion > USAGE_INDEX_SCHEMA_VERSION) return "incompatible_newer_reader_required";
+  if (schemaVersion === USAGE_INDEX_SCHEMA_VERSION) return "compatible";
+  return "compatible_upgrade";
+}
+
+export function usageIndexSchemaIsCurrent(db: Database): boolean {
+  const status = classifyUsageIndexCompatibility(db);
+  return status === "compatible" || status === "compatible_upgrade";
 }
 
 function keepWalSidecars(db: Database): void {

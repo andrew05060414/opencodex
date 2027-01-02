@@ -718,9 +718,9 @@ Drives no management route.
 
 ### `ocx logs index-status`
 
-Usage: `ocx logs index-status [--json]`
+Usage: `ocx logs index-status [--read-only] [--json]`
 
-Read and refresh local request-history index metadata.
+Read and refresh local request-history index metadata, or inspect unified usage-index health read-only.
 
 State-changing: yes. JSON mode: `payload`.
 
@@ -728,9 +728,10 @@ Drives no management route.
 
 | Flag | Value | Meaning |
 |---|---|---|
-| `--json` | boolean | Emit the result as JSON. |
+| `--read-only` | boolean | Inspect unified usage-index.sqlite health read-only without writes, sidecars, or rebuilds. |
+| `--json` | boolean | Emit index metadata or unified read-only health as JSON. |
 
-- Local index open may create, ingest or rebuild the derived SQLite index; this is not a write-free file inspection.
+- Without --read-only, local index open may create, ingest or rebuild routing-history.sqlite; with --read-only, inspection performs zero writes and creates no sidecars.
 - Also accepted after observe logs.
 
 ### `ocx observe usage`

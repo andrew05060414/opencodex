@@ -73,7 +73,7 @@ function buildDevicePredicates(query: UsageFilterIndexQuery, clauses: string[], 
     clauses.push(`r.norm_api_key_id = ${STRING_REF_SQL}`);
     values.push(device.id);
   } else if (device?.kind === "unconfigured") {
-    clauses.push(`r.admission_kind_id = ${STRING_REF_SQL} AND r.norm_api_key_id IS NOT NULL`);
+    clauses.push(`r.admission_kind_id = ${STRING_REF_SQL} AND r.norm_api_key_id IS NOT NULL AND r.norm_api_key_id <> COALESCE((SELECT id FROM usage_strings WHERE value = ''), -1)`);
     values.push("configured");
     const ids = query.configuredApiKeyIds ?? [];
     if (ids.length > 0) {
@@ -189,8 +189,12 @@ function popLowestOffset(branches: readonly BranchCursor[]): number | null {
   return lowest;
 }
 
-export function queryUsageFilterCandidates(db: Database, query: UsageFilterIndexQuery): UsageIndexCandidateReader {
-  const meta = readUsageIndexMeta(db);
+export function queryUsageFilterCandidates(
+  db: Database,
+  query: UsageFilterIndexQuery,
+  pinnedMeta?: UsageIndexMeta,
+): UsageIndexCandidateReader {
+  const meta = pinnedMeta ?? readUsageIndexMeta(db);
   const startCursor = (query.afterOffset ?? 0) - 1;
   const branches: BranchCursor[] = buildFilterCandidateBranches(query, meta.indexedOffset).map(branch => ({
     statement: db.query(branch.sql), values: branch.values, pending: [], head: 0, fetchCursor: startCursor, exhausted: false,
@@ -228,8 +232,12 @@ export function collectUsageFilterCandidateOffsets(db: Database, query: UsageFil
   return offsets;
 }
 
-export function queryUsageSourceGroups(db: Database, window: UsageTimeWindow): UsageSourceGroup[] | null {
-  const meta = readUsageIndexMeta(db);
+export function queryUsageSourceGroups(
+  db: Database,
+  window: UsageTimeWindow,
+  pinnedMeta?: UsageIndexMeta,
+): UsageSourceGroup[] | null {
+  const meta = pinnedMeta ?? readUsageIndexMeta(db);
   const stmt = db.query(`SELECT c.value AS client, s.value AS surface, k.value AS apiKeyId, a.value AS admissionKind, COUNT(*) AS requests
     FROM usage_rows r
     LEFT JOIN usage_strings c ON c.id = r.client_id
@@ -327,8 +335,9 @@ export function queryUsageHistoryPage(
   filters: RequestHistoryFilters,
   cursor: HistoryCursor | null,
   limit: number,
+  pinnedMeta?: UsageIndexMeta,
 ): HistoryRowLocation[] {
-  const indexedOffset = readUsageIndexMeta(db).indexedOffset;
+  const indexedOffset = (pinnedMeta ?? readUsageIndexMeta(db)).indexedOffset;
   const { clauses, values } = historyWhere(filters, indexedOffset);
   if (cursor) {
     clauses.push(`(timestamp < ? OR (timestamp = ? AND byte_offset < COALESCE((SELECT byte_offset FROM usage_rows WHERE request_id = ? AND byte_offset < ?), ${Number.MAX_SAFE_INTEGER})))`);
@@ -346,8 +355,12 @@ export function queryUsageHistoryPage(
   return db.query<HistoryRowLocation, Array<string | number>>(`${select} ${HISTORY_PAGE_ORDER} LIMIT ?`).all(...parameters, limit);
 }
 
-export function queryUsageHistoryRowById(db: Database, requestId: string): HistoryRowLocation | null {
-  const indexedOffset = readUsageIndexMeta(db).indexedOffset;
+export function queryUsageHistoryRowById(
+  db: Database,
+  requestId: string,
+  pinnedMeta?: UsageIndexMeta,
+): HistoryRowLocation | null {
+  const indexedOffset = (pinnedMeta ?? readUsageIndexMeta(db)).indexedOffset;
   return db.query<HistoryRowLocation, [string, number]>(
     `SELECT ${HISTORY_ROW_COLUMNS} FROM usage_rows WHERE request_id = ? AND is_history_primary = 1 AND byte_offset < ?`,
   ).get(requestId, indexedOffset) ?? null;
@@ -412,8 +425,9 @@ export function queryUsageAnalyticsRows(
   db: Database,
   filters: Pick<RequestHistoryFilters, "provider" | "model" | "profileId" | "surface" | "from" | "to">,
   maxRows: number,
+  pinnedMeta?: UsageIndexMeta,
 ): { rows: UsageIndexAnalyticsRow[]; historyTruncated: boolean } {
-  const { clauses, values } = historyWhere(filters, readUsageIndexMeta(db).indexedOffset);
+  const { clauses, values } = historyWhere(filters, (pinnedMeta ?? readUsageIndexMeta(db)).indexedOffset);
   const selected = db.query<RawAnalyticsRow, Array<string | number>>(`SELECT ${HISTORY_ROW_COLUMNS},
     (SELECT name FROM usage_providers WHERE id = provider_id) AS provider,
     (SELECT name FROM usage_models WHERE id = model_id) AS model,

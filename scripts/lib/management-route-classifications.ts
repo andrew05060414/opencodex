@@ -124,6 +124,7 @@ const MODULE_CLASSIFICATIONS: Readonly<Record<string, RouteClassification>> = {
   "server/management/system-routes": { phase: "13", engine: "ts" },
   "server/management/telemetry-routes": { phase: "16", engine: "ts" },
   "server/management/unified-quota-routes": { phase: "15", engine: "ts" },
+  "server/management/usage-index-health": { phase: "13", engine: "ts" },
   "server/management/usage-timeline-routes": { phase: "13", engine: "ts" },
   "server/management/vibe-acp-routes": { phase: "15", engine: "ts" },
   "server/management/workflow-budget-routes": { phase: "13", engine: "ts" },

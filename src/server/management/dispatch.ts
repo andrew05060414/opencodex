@@ -243,6 +243,12 @@ async function handleRuntimeRoutesOnDemand(ctx: ManagementContext): Promise<Resp
   return handleRuntimeRoutes(ctx);
 }
 
+async function handleUsageIndexHealthRoutesOnDemand(ctx: ManagementContext): Promise<Response | null> {
+  if (!pathInManagementNamespace(ctx.url.pathname, "/api/storage/usage-index", false)) return null;
+  const { handleUsageIndexHealthRoutes } = await import("./usage-index-health");
+  return handleUsageIndexHealthRoutes(ctx);
+}
+
 export async function dispatchManagementRequest(ctx: ManagementContext) {
   return await handleClaudeInterceptRoutes(ctx)
     ?? (await handleClaudeRemoteRoutesOnDemand(ctx))
@@ -252,6 +258,7 @@ export async function dispatchManagementRequest(ctx: ManagementContext) {
     ?? (await handleConfigRoutes(ctx))
     ?? (await handleNativeReasoningRetentionRoutes(ctx))
     ?? (await handleStorageLogGuardRoutes(ctx))
+    ?? (await handleUsageIndexHealthRoutesOnDemand(ctx))
     ?? (await handleLogsUsageRoutes(ctx))
     ?? (await handleSessionInspectorRoutesOnDemand(ctx))
     ?? (await handleRequestHistoryRoutes(ctx))

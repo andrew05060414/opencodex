@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/storage/usage-index",
+      "module": "server/management/usage-index-health",
+      "mutates": false,
+      "auth": "management",
+      "phase": "13",
+      "contractEngine": "ts",
+      "rustStatus": "unported-501",
+      "blocker": {
+        "id": "ts-only-unported",
+        "ownerPhase": "13",
+        "reason": "Not yet ported to ocx-host; Rust returns 501 engine_route_unported while Bun TS remains the default runtime."
+      }
+    }
+  ],
+  "nonRegistryPaths": []
+}

@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, readdirSync, rmSync, statfsSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { getConfigDir } from "../../config";
@@ -32,6 +33,7 @@ import {
   readLedgerPathRevision,
   readUsageIndexMeta,
   registerUsageIndexOwnership,
+  USAGE_INDEX_MIN_READER_VERSION,
   USAGE_INDEX_SCHEMA_VERSION,
   UsageIndexCorruptError,
   UsageIndexForeignError,
@@ -203,7 +205,6 @@ export async function rebuildUsageIndex(options: UsageIndexRebuildOptions = {}):
   const configDir = options.configDir ?? getConfigDir();
   const targetPath = options.dbPath ?? usageIndexPath(configDir);
   const ledgerPath = options.ledgerPath ?? usageLogPath(configDir);
-  const reason = options.reason ?? "rebuild";
   options.signal?.throwIfAborted();
   removeAbandonedUsageIndexBuilds(targetPath);
 
@@ -238,8 +239,9 @@ export async function rebuildUsageIndex(options: UsageIndexRebuildOptions = {}):
     options.signal?.throwIfAborted();
 
     let meta: UsageIndexMeta;
+    const generation = randomUUID();
     if (snapshotRevision === null) {
-      meta = { ...emptyUsageIndexMeta(), builtAtMs: Date.now(), lastError: reason };
+      meta = { ...emptyUsageIndexMeta(), generation, builtAtMs: Date.now(), lastError: "" };
       writeUsageIndexMeta(buildDb, meta);
     } else {
       const ingest = await ingestUsageLedgerToDb(buildDb, {
@@ -252,6 +254,8 @@ export async function rebuildUsageIndex(options: UsageIndexRebuildOptions = {}):
       });
       meta = {
         schemaVersion: USAGE_INDEX_SCHEMA_VERSION,
+        minReaderVersion: USAGE_INDEX_MIN_READER_VERSION,
+        generation,
         revision: ingest.revision,
         indexedOffset: ingest.processedThroughBytes,
         boundaryDigest: ingest.processedThroughDigest,
@@ -263,7 +267,7 @@ export async function rebuildUsageIndex(options: UsageIndexRebuildOptions = {}):
         minTimestamp: ingest.minTimestamp,
         maxTimestamp: ingest.maxTimestamp,
         builtAtMs: Date.now(),
-        lastError: reason,
+        lastError: "",
       };
       writeUsageIndexMeta(buildDb, meta);
     }
@@ -318,6 +322,11 @@ function hasUnknownTornDiagnostics(meta: UsageIndexMeta): boolean {
   return meta.tornSuffix === "unknown" && (meta.invalidRows > 0 || meta.oversizedRows > 0);
 }
 
+function hasMissingIndexedRows(db: Database, meta: UsageIndexMeta): boolean {
+  return (meta.filterIndexedRows > 0 || meta.historyIndexedRows > 0)
+    && db.query("SELECT 1 AS present FROM usage_rows LIMIT 1").get() === null;
+}
+
 function verifyDriftedBoundary(meta: UsageIndexMeta, ledgerPath?: string): boolean {
   if (!meta.revision) return false;
   let ledger;
@@ -359,6 +368,8 @@ export async function refreshUsageIndex(options: UsageIndexRefreshOptions = {}):
 
       if (!persistedUsageLogIdentityMatches(meta.revision, liveRevision)) {
         needsRebuildReason = "identity_changed";
+      } else if (hasMissingIndexedRows(db, meta)) {
+        needsRebuildReason = "rows_missing";
       } else if (liveRevision === null) {
         return meta;
       } else {
@@ -394,7 +405,11 @@ export async function refreshUsageIndex(options: UsageIndexRefreshOptions = {}):
               onProgress: options.onProgress,
             });
             const next: UsageIndexMeta = {
-              schemaVersion: USAGE_INDEX_SCHEMA_VERSION,
+              schemaVersion: Math.max(USAGE_INDEX_SCHEMA_VERSION, effectiveMeta.schemaVersion),
+              minReaderVersion: effectiveMeta.minReaderVersion > 0
+                ? effectiveMeta.minReaderVersion
+                : USAGE_INDEX_MIN_READER_VERSION,
+              generation: effectiveMeta.generation || randomUUID(),
               revision: ingest.revision,
               indexedOffset: ingest.processedThroughBytes,
               boundaryDigest: ingest.processedThroughDigest,
@@ -406,7 +421,7 @@ export async function refreshUsageIndex(options: UsageIndexRefreshOptions = {}):
               minTimestamp: earlier(effectiveMeta.minTimestamp, ingest.minTimestamp),
               maxTimestamp: later(effectiveMeta.maxTimestamp, ingest.maxTimestamp),
               builtAtMs: Date.now(),
-              lastError: ingest.historyInsertedRows > 0 || ingest.filterInsertedRows > 0 ? "" : effectiveMeta.lastError,
+              lastError: "",
             };
             withUsageIndexWriteTx(db, () => writeUsageIndexMeta(db, next));
             hardenUsageIndexSidecars(targetPath);

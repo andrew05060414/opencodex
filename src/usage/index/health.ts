@@ -1,5 +1,4 @@
-import { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import type { Database } from "bun:sqlite";
 import { getConfigDir } from "../../config";
 import { openUsageLedger, type UsageLedgerFile } from "../ledger-file";
 import { usageLedgerBoundaryMatchesSync } from "../ledger-scanner";
@@ -20,6 +19,7 @@ import {
   usageIndexSchemaIsCurrent,
   type UsageIndexMeta,
 } from "./open";
+import { openUsageIndexStrictlyReadOnly } from "./unified-health";
 
 export type UsageIndexHealth =
   | { state: "missing"; ledgerBytes: number }
@@ -41,17 +41,17 @@ export function listUsageIndexIndexes(db: Database): string[] {
 }
 
 export function verifyUsageIndexIntegrity(dbPath = usageIndexPath()): UsageIndexIntegrityReport {
-  if (!existsSync(dbPath)) return { ok: false, detail: "missing" };
-  let db: Database | undefined;
+  const opened = openUsageIndexStrictlyReadOnly(dbPath);
+  if (opened.kind === "missing") return { ok: false, detail: "missing" };
+  if (opened.kind !== "open") return { ok: false, detail: opened.kind };
   try {
-    db = new Database(dbPath, { readonly: true });
-    const row = db.query("PRAGMA quick_check").get() as { quick_check?: string } | null;
+    const row = opened.db.query("PRAGMA quick_check").get() as { quick_check?: string } | null;
     const detail = row?.quick_check ?? "unknown";
     return { ok: detail === "ok", detail };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {
-    db?.close();
+    opened.db.close();
   }
 }
 
@@ -82,41 +82,26 @@ function verifyHealthDriftedBoundary(
   return null;
 }
 
-function ledgerBytesForPath(ledgerPath: string): number {
+function ledgerBytesForPath(ledgerPath: string): number | null {
   let ledger: UsageLedgerFile;
   try {
     ledger = openUsageLedger(ledgerPath);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw error;
+    return null;
   }
   try {
-    return ledger.storedBytes(0, ledger.stat().size);
+    return ledger.storedBytes(0, ledger.revision().size);
+  } catch {
+    return null;
   } finally {
     ledger.close();
   }
 }
 
-export function inspectUsageIndexHealth(options: {
-  configDir?: string;
-  dbPath?: string;
-  ledgerPath?: string;
-} = {}): UsageIndexHealth {
-  const configDir = options.configDir ?? getConfigDir();
-  const dbPath = options.dbPath ?? usageIndexPath(configDir);
-  const ledgerPath = options.ledgerPath ?? usageLogPath(configDir);
-  if (!existsSync(dbPath)) {
-    return { state: "missing", ledgerBytes: ledgerBytesForPath(ledgerPath) };
-  }
+function inspectOpenedUsageIndex(db: Database, ledgerPath: string): UsageIndexHealth {
   let ledger: UsageLedgerFile | undefined;
-  let db: Database;
   try {
-    db = new Database(dbPath, { readonly: true });
-  } catch (error) {
-    return isUsageIndexBusyError(error) ? { state: "busy" } : { state: "stale", reason: "unreadable" };
-  }
-  try {
-    db.exec("BEGIN");
     const classification = classifyUsageIndexDatabase(db);
     if (classification === "foreign") return { state: "foreign" };
     if (classification === "corrupt") return { state: "stale", reason: "unreadable" };
@@ -152,11 +137,42 @@ export function inspectUsageIndexHealth(options: {
       return { state: "stale", reason: "rows_missing" };
     }
     return { state: "current", lagBytes: ledger.storedBytes(meta.indexedOffset, verifiedSize), meta };
+  } finally {
+    ledger?.close();
+  }
+}
+
+export function inspectUsageIndexHealth(options: {
+  configDir?: string;
+  dbPath?: string;
+  ledgerPath?: string;
+} = {}): UsageIndexHealth {
+  const configDir = options.configDir ?? getConfigDir();
+  const dbPath = options.dbPath ?? usageIndexPath(configDir);
+  const ledgerPath = options.ledgerPath ?? usageLogPath(configDir);
+  const opened = openUsageIndexStrictlyReadOnly(dbPath);
+  if (opened.kind === "missing") {
+    const ledgerBytes = ledgerBytesForPath(ledgerPath);
+    return ledgerBytes === null
+      ? { state: "stale", reason: "unreadable" }
+      : { state: "missing", ledgerBytes };
+  }
+  if (opened.kind === "busy") return { state: "busy" };
+  if (opened.kind !== "open") return { state: "stale", reason: "unreadable" };
+  const { db, immutable } = opened;
+  let txStarted = false;
+  try {
+    if (!immutable) {
+      db.exec("BEGIN");
+      txStarted = true;
+    }
+    return inspectOpenedUsageIndex(db, ledgerPath);
   } catch (error) {
     return isUsageIndexBusyError(error) ? { state: "busy" } : { state: "stale", reason: "unreadable" };
   } finally {
-    ledger?.close();
-    try { db.exec("ROLLBACK"); } catch { /* no active transaction */ }
+    if (txStarted) {
+      try { db.exec("ROLLBACK"); } catch { /* no active transaction */ }
+    }
     db.close();
   }
 }

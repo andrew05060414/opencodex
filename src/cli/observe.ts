@@ -39,7 +39,7 @@ const USAGE = `Usage:
   ocx logs get <request-id> [--json]
   ocx logs filter [selectors] [--scan-limit <1..2000>] [--limit <1..2000>] [--json|--jsonl]
   ocx logs rebuild-index
-  ocx logs index-status
+  ocx logs index-status [--read-only] [--json]
   ocx observe usage [--range <today|1d|7d|30d|all>] [--surface <all|codex|claude|grok>]
       [--since <epoch-ms|ISO-datetime>] [--until <epoch-ms|ISO-datetime>]
       [--provider <name>] [--model <id>] [--api-key-id <id>] [--classifier-stage <all|stage1|stage2>] [--search <text>] [--top <1-1000>] [--json]
@@ -177,10 +177,17 @@ async function rebuildIndex(argv: string[], deps: RuntimeApiDeps): Promise<void>
   }
 }
 
-async function indexStatus(argv: string[], deps: RuntimeApiDeps): Promise<void> {
+async function indexStatus(argv: string[], _deps: RuntimeApiDeps): Promise<void> {
   const args = [...argv];
   const wantsJson = takeFlag(args, "--json");
+  const readOnly = takeFlag(args, "--read-only");
   rejectArgs(args, USAGE);
+  if (readOnly) {
+    const { formatUnifiedUsageIndexHealthLines, readUnifiedUsageIndexHealth } = await import("../usage/index/unified-health");
+    const health = readUnifiedUsageIndexHealth();
+    printData(health, wantsJson, wantsJson ? undefined : formatUnifiedUsageIndexHealthLines(health));
+    return;
+  }
   const { requestHistoryIndexStatus } = await import("../routing/history/indexer");
   const meta = await requestHistoryIndexStatus();
   if (wantsJson) printData(meta, true);

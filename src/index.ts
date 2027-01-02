@@ -10,16 +10,20 @@ export { createResponsesPassthroughAdapter } from "./adapters/openai-responses/p
 export { loadConfig, saveConfig } from "./config";
 export {
   USAGE_INDEX_DB_FILENAME,
+  USAGE_INDEX_MIN_READER_VERSION,
+  USAGE_INDEX_OLDEST_READABLE_SCHEMA_VERSION,
   USAGE_INDEX_SCHEMA_VERSION,
   UsageIndexCorruptError,
   UsageIndexForeignError,
   UsageIndexMigrationError,
   UsageIndexSourceError,
+  classifyUsageIndexCompatibility,
   loadUsageIndexMigration,
   openUsageIndexForRead,
   openUsageIndexForWrite,
   readUsageIndexMeta,
   usageIndexPath,
+  type UsageIndexCompatibilityStatus,
   type UsageIndexMeta,
   type UsageIndexMigration,
   type UsageIndexTornSuffix,
@@ -78,6 +82,41 @@ export type {
   HubMcpTransport,
   PathCapabilityFact,
 } from "./hub/client-facts";
+export {
+  formatUnifiedUsageIndexHealthLines,
+  openUsageIndexStrictlyReadOnly,
+  readUnifiedUsageIndexHealth,
+  type StrictlyReadOnlyOpenResult,
+  type UnifiedUsageIndexCompatibility,
+  type UnifiedUsageIndexFiles,
+  type UnifiedUsageIndexHealth,
+  type UnifiedUsageIndexHealthOptions,
+  type UnifiedUsageIndexLegacyFiles,
+  type UnifiedUsageIndexReason,
+  type UnifiedUsageIndexState,
+} from "./usage/index/unified-health";
+export {
+  UNIFIED_USAGE_INDEX_READER_ENV,
+  computeUnifiedRoutingAnalytics,
+  isUnifiedUsageIndexReaderEnabled,
+  queryUnifiedRequestHistory,
+  readUnifiedRequestHistoryRowById,
+  readUnifiedSourceFacets,
+  readUnifiedUsageSummary,
+  type UnifiedIndexAdapterOptions,
+  type UnifiedSourceFacetsResult,
+  type UnifiedUsageSummaryResult,
+} from "./usage/index/opt-in-adapter";
+export {
+  classifyAnalyticsRow,
+  computeAnalyticsSuccessCostUsd,
+  foldUnifiedRoutingAnalytics,
+  hasCooldownTriggeringRecovery,
+  type UnifiedAnalyticsBreakdownRow,
+  type UnifiedAnalyticsConfidence,
+  type UnifiedAnalyticsProfileRow,
+  type UnifiedRoutingAnalyticsResult,
+} from "./usage/index/analytics-fold";
 export type { ProviderAdapter } from "./adapters/base";
 export type {
   OcxConfig,

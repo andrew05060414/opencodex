@@ -142,9 +142,13 @@ export const OBSERVE_SYSTEM_CAPABILITIES: readonly Capability[] = [
   command("logs rebuild-index", "[--json]", "Rebuild the local request-history index.", {
     mutates: true, json: "payload",
     details: ["Local derived SQLite index rebuild from the canonical ledger; no management API request.", "Also accepted after observe logs."] }),
-  command("logs index-status", "[--json]", "Read and refresh local request-history index metadata.", {
+  command("logs index-status", "[--read-only] [--json]", "Read and refresh local request-history index metadata, or inspect unified usage-index health read-only.", {
     mutates: true, json: "payload",
-    details: ["Local index open may create, ingest or rebuild the derived SQLite index; this is not a write-free file inspection.", "Also accepted after observe logs."] }),
+    flags: [
+      toggle("--read-only", "Inspect unified usage-index.sqlite health read-only without writes, sidecars, or rebuilds."),
+      jsonFlag("Emit index metadata or unified read-only health as JSON."),
+    ],
+    details: ["Without --read-only, local index open may create, ingest or rebuild routing-history.sqlite; with --read-only, inspection performs zero writes and creates no sidecars.", "Also accepted after observe logs."] }),
 
   command("observe usage",
     "[--range <today|1d|7d|30d|all>] [--surface <all|codex|claude|grok>] [--since <epoch-ms|ISO-datetime>] [--until <epoch-ms|ISO-datetime>] [--provider <name>] [--model <id>] [--api-key-id <id>] [--classifier-stage <all|stage1|stage2>] [--search <text>] [--top <1-1000>] [--json]",
