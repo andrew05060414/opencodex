@@ -2,6 +2,7 @@
 
 pub mod attestation;
 pub mod auth;
+pub mod background_audit;
 pub mod child_supervisor;
 pub mod combo_cooldown;
 pub mod combo_engine;
@@ -36,6 +37,7 @@ pub mod slug_codec;
 pub mod sse_helpers;
 pub mod sse_relay_v2;
 pub mod state;
+pub mod telemetry;
 pub mod turn;
 pub mod turn_budget;
 pub mod turn_guard;
