@@ -2,6 +2,7 @@
 
 pub mod attestation;
 pub mod auth;
+pub mod child_supervisor;
 pub mod combo_cooldown;
 pub mod config;
 pub mod credits;
