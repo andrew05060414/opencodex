@@ -2,6 +2,7 @@
 
 pub mod account_pool;
 pub mod accounts_and_keys;
+pub mod acp_adapters;
 pub mod advisor;
 pub mod attestation;
 pub mod auth;
