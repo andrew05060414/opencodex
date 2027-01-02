@@ -22,6 +22,7 @@ pub mod hosted_media_and_ws;
 pub mod http;
 pub mod ledgers;
 pub mod link_caps;
+pub mod link_runtime;
 pub mod listener;
 pub mod live_state;
 pub mod management;
