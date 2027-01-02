@@ -2,6 +2,7 @@
 
 pub mod account_pool;
 pub mod accounts_and_keys;
+pub mod advisor;
 pub mod attestation;
 pub mod auth;
 pub mod background_audit;
@@ -22,6 +23,7 @@ pub mod health;
 pub mod hosted_media_and_ws;
 pub mod http;
 pub mod identity;
+pub mod inspector;
 pub mod lease;
 pub mod ledgers;
 pub mod lifecycle;
