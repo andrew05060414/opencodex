@@ -516,6 +516,7 @@ export function computeRustSliceHashes(allEntries, options = {}) {
     };
   };
 
+  const hasContracts = sortedCrates.split(" ").includes("native/ocx-contracts");
   addSlice("rust-check", "rust crates ubuntu-latest", {
     crates: sortedCrates,
     bun: Boolean(bun),
@@ -524,6 +525,7 @@ export function computeRustSliceHashes(allEntries, options = {}) {
     isRustGlobalFoundation(path)
     || path.startsWith("native/")
     || path.startsWith("tests/fixtures/")
+    || (hasContracts && (path.startsWith("schemas/") || path.startsWith("src/generated/contracts/")))
     || (Boolean(bun) && (path.startsWith("src/") || path === "tsconfig.json")),
   ));
 

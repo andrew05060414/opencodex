@@ -28,6 +28,7 @@ hyper-util = { version = "0.1", features = ["http1", "tokio"] }
 # dashboardTrustedProxy origins. Same version the desktop and ocx-acp lockfiles use.
 idna = "1.1.0"
 ocx-config = { path = "../ocx-config" }
+ocx-contracts = { path = "../ocx-contracts" }
 ocx-protocol = { path = "../ocx-protocol" }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

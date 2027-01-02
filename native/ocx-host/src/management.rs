@@ -3,6 +3,7 @@ use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full};
 use hyper::header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE};
 use hyper::{HeaderMap, Response, StatusCode, Uri};
+use ocx_contracts::{ApiErrorEnvelope, ManagementErrorEnvelope};
 use serde::Serialize;
 use serde_json::json;
 
@@ -29,33 +30,28 @@ pub fn json_response(status: StatusCode, value: &impl Serialize) -> Response<Res
         .expect("valid json response")
 }
 
+pub fn contract_json_response(status: StatusCode, value: &impl Serialize) -> Response<RespBody> {
+    let canonical = serde_json::to_value(value).unwrap_or_else(|_| json!({}));
+    json_response(status, &canonical)
+}
+
 pub fn error_json_response(
     status: StatusCode,
     err_type: &str,
     message: &str,
 ) -> Response<RespBody> {
-    json_response(
-        status,
-        &json!({
-            "error": {
-                "type": err_type,
-                "message": message,
-            }
-        }),
-    )
+    contract_json_response(status, &ApiErrorEnvelope::new(err_type, message))
 }
 
 pub fn not_found_response(method: &str, path: &str) -> Response<RespBody> {
     // The fallback route's body (`src/lib/messages-error-body.ts` messagesUnknownEndpointMessage).
-    json_response(
+    contract_json_response(
         StatusCode::NOT_FOUND,
-        &json!({
-            "error": {
-                "message": format!("Unknown endpoint: {method} {path}"),
-                "type": "not_found",
-                "code": "not_found",
-            }
-        }),
+        &ApiErrorEnvelope::with_code(
+            "not_found",
+            "not_found",
+            format!("Unknown endpoint: {method} {path}"),
+        ),
     )
 }
 
@@ -107,9 +103,9 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 pub fn unauthorized_response() -> Response<RespBody> {
     // `requireManagementAuth` (`src/server/management-auth.ts`): a bare string `error`.
-    json_response(
+    contract_json_response(
         StatusCode::UNAUTHORIZED,
-        &json!({ "error": "opencodex admin token required" }),
+        &ManagementErrorEnvelope::new("opencodex admin token required"),
     )
 }
 
