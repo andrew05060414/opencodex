@@ -35,6 +35,7 @@ pub mod listener;
 pub mod live_state;
 pub mod management;
 pub mod media_and_sidecar;
+pub mod mgmt_routes;
 pub mod mgmt_routes_b2;
 pub mod mgmt_routes_b3;
 pub mod oauth_refresh;

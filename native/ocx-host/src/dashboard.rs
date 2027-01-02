@@ -7,12 +7,11 @@
 //! `publicProviderBaseUrl` (`src/lib/provider-url.ts`).
 
 use hyper::{Response, StatusCode};
-use ocx_contracts::{HealthStatus, SystemHealthResponse};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::config::{ComboConfig, ProviderConfig, ProviderModelSpec};
-use crate::management::{RespBody, VERSION, contract_json_response, json_response};
+use crate::management::{RespBody, json_response};
 use crate::secret::SecretString;
 use crate::state::HostState;
 
@@ -174,44 +173,11 @@ fn combo_dto(id: &str, combo: &ComboConfig) -> Map<String, Value> {
 }
 
 pub fn handle_system_health(state: &HostState) -> Response<RespBody> {
-    let payload = SystemHealthResponse {
-        status: HealthStatus::Ok,
-        service: "opencodex".to_owned(),
-        version: VERSION.to_owned(),
-        uptime: state.uptime_secs(),
-        pid: std::process::id(),
-        engine_selection: None,
-        engine_selection_unavailable: None,
-    };
-    contract_json_response(StatusCode::OK, &payload)
+    crate::mgmt_routes::system::handle_system_health(state)
 }
 
 pub fn handle_config(state: &HostState) -> Response<RespBody> {
-    let cfg = &state.config;
-    // `safeConfigDTO` echoes the stored provider fields as written, so `models` appears
-    // exactly when the config sets it (an explicit `[]` included); combos are read
-    // through `/api/combos`, never through this DTO.
-    let providers: Map<String, Value> = cfg
-        .providers
-        .iter()
-        .map(|(name, p)| {
-            let mut dto = provider_dto(p);
-            if let Some(models) = &p.models {
-                dto.insert("models".into(), models_json(models));
-            }
-            (name.clone(), Value::Object(dto))
-        })
-        .collect();
-    let mut body = Map::new();
-    if let Some(port) = cfg.port {
-        body.insert("port".into(), json!(port));
-    }
-    body.insert("hostname".into(), json!(cfg.hostname));
-    if let Some(default_provider) = &cfg.default_provider {
-        body.insert("defaultProvider".into(), json!(default_provider));
-    }
-    body.insert("providers".into(), Value::Object(providers));
-    json_response(StatusCode::OK, &Value::Object(body))
+    crate::mgmt_routes::config::handle_config(state)
 }
 
 pub fn handle_providers(state: &HostState) -> Response<RespBody> {

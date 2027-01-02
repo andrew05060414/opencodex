@@ -203,6 +203,18 @@ pub struct UsageSummary {
     pub total_tokens: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HomeOwnershipSnapshot {
+    pub lock_held: bool,
+    pub writer_epoch: Option<i64>,
+    pub spend_ledger_initialized: bool,
+}
+
+struct HomeLeaseState {
+    lease: WriterLease,
+    spend_ledger_initialized: bool,
+}
+
 pub struct HostState {
     pub upstream: crate::upstream_http::UpstreamClient,
     pub config: HostConfig,
@@ -221,8 +233,9 @@ pub struct HostState {
     logs: Mutex<LogStore>,
     usage_writer: Arc<UsageLogWriter>,
     started_at: Instant,
-    /// Non-cloneable cross-engine writer lease (`home-lease.sqlite` + `spend-ledger-owner.sqlite`).
-    writer_lease: Mutex<Option<WriterLease>>,
+    started_at_iso: String,
+    /// Non-cloneable cross-engine writer lease (`home-lease.sqlite` + `spend-ledger-owner.sqlite`) plus spend-ledger init flag.
+    writer_lease: Mutex<Option<HomeLeaseState>>,
     /// Generated at construction, published into `runtime-port.json` after bind.
     attestation_pending: Mutex<Option<SecretString>>,
     attestation_secret: OnceLock<SecretString>,
@@ -354,6 +367,7 @@ impl HostState {
             logs: Mutex::new(logs),
             usage_writer,
             started_at: Instant::now(),
+            started_at_iso: now_iso8601_utc(),
             writer_lease: Mutex::new(None),
             attestation_pending: Mutex::new(attestation_pending),
             attestation_secret: OnceLock::new(),
@@ -398,6 +412,38 @@ impl HostState {
         self.started_at.elapsed().as_secs_f64()
     }
 
+    pub fn started_at_iso(&self) -> &str {
+        &self.started_at_iso
+    }
+
+    pub fn home_ownership_snapshot(&self) -> HomeOwnershipSnapshot {
+        let guard = self.writer_lease.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(held) => HomeOwnershipSnapshot {
+                lock_held: true,
+                writer_epoch: Some(held.lease.writer_epoch()),
+                spend_ledger_initialized: held.spend_ledger_initialized,
+            },
+            None => HomeOwnershipSnapshot {
+                lock_held: false,
+                writer_epoch: None,
+                spend_ledger_initialized: false,
+            },
+        }
+    }
+
+    pub fn home_lock_held(&self) -> bool {
+        self.home_ownership_snapshot().lock_held
+    }
+
+    pub fn home_writer_epoch(&self) -> Option<i64> {
+        self.home_ownership_snapshot().writer_epoch
+    }
+
+    pub fn spend_ledger_initialized(&self) -> bool {
+        self.home_ownership_snapshot().spend_ledger_initialized
+    }
+
     pub fn attestation_secret(&self) -> Option<&str> {
         self.attestation_secret
             .get()
@@ -421,7 +467,10 @@ impl HostState {
     /// Install a `WriterLease` already acquired before token/state initialization
     /// (so a losing startup exits before creating or repairing `admin-api-token`).
     pub fn attach_writer_lease(&self, lease: WriterLease) {
-        *self.writer_lease.lock().unwrap_or_else(|e| e.into_inner()) = Some(lease);
+        *self.writer_lease.lock().unwrap_or_else(|e| e.into_inner()) = Some(HomeLeaseState {
+            lease,
+            spend_ledger_initialized: false,
+        });
         let _ = self.lifecycle.transition(LifecyclePhase::LeaseHeld);
         self.reload_usage_history_owned();
     }
@@ -467,7 +516,7 @@ impl HostState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map(WriterLease::writer_epoch)
+            .map(|h| h.lease.writer_epoch())
     }
 
     pub fn lease_home_id(&self) -> Option<String> {
@@ -475,7 +524,7 @@ impl HostState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map(|l| l.home_id().to_owned())
+            .map(|h| h.lease.home_id().to_owned())
     }
 
     /// Re-read `usage.jsonl` now that this host owns the home. The load in `new` can
@@ -520,8 +569,8 @@ impl HostState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
-        if let Some(lease) = held {
-            lease.release();
+        if let Some(held) = held {
+            held.lease.release();
         }
     }
 
@@ -682,6 +731,14 @@ impl HostState {
     /// Records one logical request into the bounded in-memory ring buffer and
     /// enqueues a non-blocking append to `usage.jsonl` on the dedicated writer thread.
     pub fn record_request(&self, mut entry: RequestLogEntry) {
+        if entry.attempts.iter().any(|a| a.send_count > 0)
+            || entry.spend.as_ref().is_some_and(|s| s.sends > 0)
+        {
+            let mut guard = self.writer_lease.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(held) = guard.as_mut() {
+                held.spend_ledger_initialized = true;
+            }
+        }
         if let Some(usage) = entry
             .attempts
             .iter()

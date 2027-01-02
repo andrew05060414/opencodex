@@ -63,32 +63,39 @@ async fn send_raw_chunked(
     extra_headers: &str,
     total_bytes: usize,
 ) -> String {
-    let mut sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let (mut reader, mut writer) = tokio::io::split(sock);
     let head = format!(
         "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n{extra_headers}\r\n"
     );
-    sock.write_all(head.as_bytes()).await.unwrap();
-    let chunk_size = 64 * 1024;
-    let payload = vec![b'a'; chunk_size];
-    let mut sent = 0usize;
-    while sent < total_bytes {
-        let n = (total_bytes - sent).min(chunk_size);
-        let prefix = format!("{n:x}\r\n");
-        if sock.write_all(prefix.as_bytes()).await.is_err() {
-            break;
+    let write_fut = async move {
+        writer.write_all(head.as_bytes()).await.unwrap();
+        let chunk_size = 64 * 1024;
+        let payload = vec![b'a'; chunk_size];
+        let mut sent = 0usize;
+        while sent < total_bytes {
+            let n = (total_bytes - sent).min(chunk_size);
+            let prefix = format!("{n:x}\r\n");
+            if writer.write_all(prefix.as_bytes()).await.is_err() {
+                break;
+            }
+            if writer.write_all(&payload[..n]).await.is_err() {
+                break;
+            }
+            if writer.write_all(b"\r\n").await.is_err() {
+                break;
+            }
+            sent += n;
         }
-        if sock.write_all(&payload[..n]).await.is_err() {
-            break;
-        }
-        if sock.write_all(b"\r\n").await.is_err() {
-            break;
-        }
-        sent += n;
-    }
-    let _ = sock.write_all(b"0\r\n\r\n").await;
-    let _ = sock.flush().await;
-    let mut out = String::new();
-    let _ = sock.read_to_string(&mut out).await;
+        let _ = writer.write_all(b"0\r\n\r\n").await;
+        let _ = writer.flush().await;
+    };
+    let read_fut = async move {
+        let mut raw = Vec::new();
+        let _ = reader.read_to_end(&mut raw).await;
+        String::from_utf8_lossy(&raw).into_owned()
+    };
+    let (_, out) = tokio::join!(write_fut, read_fut);
     out
 }
 
