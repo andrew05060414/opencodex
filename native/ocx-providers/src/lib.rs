@@ -17,6 +17,7 @@ mod resolve_model;
 pub mod resolve_reasoning;
 pub mod state;
 pub mod transport;
+pub mod wire;
 
 pub use capability::{
     CapabilityMap, KNOWN_REGISTRY_FIELDS, ProviderCapabilityError, SUPPORTED_ADAPTERS,
