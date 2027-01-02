@@ -2,7 +2,7 @@ import type { OcxMessage, OcxProviderConfig } from "../../types";
 import type { TranslatorBudget } from "../../lib/translator-budget";
 import { readBoundedResponseBytes } from "../../lib/bounded-body";
 import { providerOutboundPost } from "../../lib/provider-outbound";
-import { fetchPublicHttpsImage, sniffImageExtension } from "../../images/artifacts";
+import { fetchPublicHttpsImage, sniffImageExtension } from "../../images/public-image-fetch";
 import { M365_COPILOT_BASE_URL, m365CopilotScenario } from "../../providers/m365-copilot-models";
 import { M365CopilotTurnError } from "./transport";
 

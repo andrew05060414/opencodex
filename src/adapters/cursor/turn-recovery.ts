@@ -4,7 +4,7 @@ import { debugProviderDiagnostic } from "../../lib/debug";
 import { isDebugEnabled } from "../../lib/debug-settings";
 import { estimateTokens } from "../../lib/token-estimate";
 import { isTranslatorBudgetExceededError } from "../../lib/translator-budget";
-import { decodeCursorJwtPayload } from "../../oauth/cursor";
+import { decodeCursorJwtPayload } from "./jwt-payload";
 import { adapterFailureFromMessage } from "../../lib/errors";
 import type { AdapterEvent, OcxParsedRequest, OcxProviderConfig, OcxUsage } from "../../types";
 import { normalizeCursorIdentityScope } from "./bounded-map";

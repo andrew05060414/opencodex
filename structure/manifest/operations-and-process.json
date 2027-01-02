@@ -63,6 +63,16 @@
     ]
   },
   {
+    "path": "ops/adapter-sidecar-entry.md",
+    "tier": 6,
+    "title": "Isolated Bun Adapter Sidecar Entry",
+    "scope": "Versioned NDJSON stdio sidecar entrypoint for cursor, devin, and m365-copilot with strict engine-boundary import, remote-exec, Devin host, and redaction guards.",
+    "documents": [
+      "src/adapters/sidecar-entry/",
+      "src/adapters/sidecar-entry.ts"
+    ]
+  },
+  {
     "path": "ops/desktop-supervision.md",
     "tier": 6,
     "title": "Desktop Supervision",

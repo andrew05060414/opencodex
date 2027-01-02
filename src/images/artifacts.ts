@@ -2,24 +2,27 @@ import { readdirSync, readFileSync, statSync, unlinkSync, existsSync } from "nod
 import { mkdir, writeFile, open, unlink } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import { getConfigDir } from "../config";
-import { assessUrlDestination, resolvePublicAddresses } from "../lib/destination-policy";
 import { recordOwnedConfigPath } from "../lib/config-ownership";
 import { pinnedHttpGet, type PinnedAddress } from "../lib/pinned-http";
+import {
+  connectPublicHttps,
+  fetchPublicHttpsImage,
+  MAX_DOWNLOAD_BYTES,
+  sniffImageExtension,
+  type PinnedDownloadFn,
+} from "./public-image-fetch";
 
 export type { PinnedAddress } from "../lib/pinned-http";
+export {
+  fetchPublicHttpsImage,
+  MAX_DOWNLOAD_BYTES,
+  sniffImageExtension,
+  type PinnedDownloadFn,
+} from "./public-image-fetch";
 
 export const MAX_DECODED_BYTES_PER_IMAGE = 50 * 1024 * 1024;
 const MAX_DECODED_BYTES_PER_RESPONSE = 100 * 1024 * 1024;
-/** Hard cap for remote image downloads (also enforced inside pinnedHttpsGet). */
-export const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024; // 50 MiB
-/** Idle timeout for pinned HTTPS connect/headers/body when no AbortSignal is provided. */
 export const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
-/**
- * Connect deadline for pinned HTTPS downloads: a TCP/TLS setup that never
- * completes fails with connect_timeout after 10 s instead of holding the
- * download until the 60 s first-byte timer fires. Callers can still override
- * per call.
- */
 export const DOWNLOAD_CONNECT_TIMEOUT_MS = 10_000;
 
 /**
@@ -46,13 +49,6 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 export interface ImageBudget {
   spent: number;
 }
-
-/** Test seam / custom transport: must connect to `pinned`, not re-resolve `url`'s hostname. */
-export type PinnedDownloadFn = (
-  url: string,
-  pinned: PinnedAddress,
-  signal?: AbortSignal,
-) => Promise<Response>;
 
 export function createImageBudget(): ImageBudget {
   return { spent: 0 };
@@ -219,18 +215,6 @@ async function writeArtifactUnique(
   }
 }
 
-/** Sniff a recognized image extension, or null when the payload is empty/non-image. */
-export function sniffImageExtension(bytes: Uint8Array): "png" | "jpg" | "webp" | "gif" | null {
-  if (bytes.byteLength === 0) return null;
-  const sig = Buffer.from(bytes.slice(0, 12)).toString("latin1");
-  // Full 8-byte PNG signature (89 50 4E 47 0D 0A 1A 0A) — reject truncated/malformed prefixes.
-  if (sig.startsWith("\x89PNG\r\n\x1a\n")) return "png";
-  if (sig.startsWith("\xff\xd8\xff")) return "jpg";
-  if (sig.startsWith("RIFF") && sig.slice(8, 12) === "WEBP") return "webp";
-  if (sig.startsWith("GIF8")) return "gif";
-  return null;
-}
-
 export function guessExtFromMagic(bytes: Uint8Array): string {
   const ext = sniffImageExtension(bytes);
   if (!ext) {
@@ -263,14 +247,6 @@ export async function materializeInlineImage(
   return writeArtifactUnique(dir, "img-", buf, ext);
 }
 
-/**
- * HTTPS GET that connects to a previously validated address while keeping the
- * original hostname for SNI / Host. The custom `lookup` never asks the OS
- * resolver again, so a rebinding answer cannot redirect the TCP peer.
- *
- * Returns a streaming Response so callers can enforce byte caps while reading;
- * the transport also destroys the request if `maxBytes` is exceeded mid-stream.
- */
 export function pinnedHttpsGet(
   url: string,
   pinned: PinnedAddress,
@@ -286,90 +262,16 @@ export function pinnedHttpsGet(
   if (parsed.protocol !== "https:") {
     throw new Error(`image URL must use HTTPS, got ${parsed.protocol}`);
   }
-  const maxBytes = options?.maxBytes ?? MAX_DOWNLOAD_BYTES;
-  const idleTimeoutMs = options?.idleTimeoutMs ?? DOWNLOAD_IDLE_TIMEOUT_MS;
-  const connectTimeoutMs = options?.connectTimeoutMs ?? DOWNLOAD_CONNECT_TIMEOUT_MS;
   return pinnedHttpGet(url, pinned, signal, {
-    maxBytes,
-    idleTimeoutMs,
-    connectTimeoutMs,
+    maxBytes: options?.maxBytes ?? MAX_DOWNLOAD_BYTES,
+    idleTimeoutMs: options?.idleTimeoutMs ?? DOWNLOAD_IDLE_TIMEOUT_MS,
+    connectTimeoutMs: options?.connectTimeoutMs ?? DOWNLOAD_CONNECT_TIMEOUT_MS,
     rejectUnauthorized: options?.rejectUnauthorized,
     context: "image download",
   }).then(response => {
     if (!response.ok) throw new Error("image download failed: " + response.status);
     return response;
   });
-}
-
-function pickPinnedAddress(addresses: PinnedAddress[]): PinnedAddress {
-  return addresses.find(a => a.family === 4) ?? addresses[0]!;
-}
-
-/**
- * HTTPS-only destination check, public-address resolution, and pinned connect.
- * Callers own the !ok / 3xx policy so image vs video error text can stay distinct.
- */
-async function connectPublicHttps(
-  url: string,
-  options: {
-    context: string;
-    signal?: AbortSignal;
-    pinnedDownload?: PinnedDownloadFn;
-    maxBytes?: number;
-  },
-): Promise<Response> {
-  let parsedUrl: URL;
-  try { parsedUrl = new URL(url); } catch { throw new Error(`${options.context} URL is not valid`); }
-  if (parsedUrl.protocol !== "https:") {
-    throw new Error(`${options.context} URL must use HTTPS, got ${parsedUrl.protocol}`);
-  }
-  const assessment = assessUrlDestination(url);
-  if (assessment && assessment.kind !== "public" && assessment.kind !== "hostname") {
-    throw new Error(`${options.context} URL targets ${assessment.detail}`);
-  }
-  const resolved = await resolvePublicAddresses(url, options.context);
-  const pinned = pickPinnedAddress(resolved.addresses);
-  const download = options.pinnedDownload ?? ((resource, peer, signal) =>
-    pinnedHttpGet(resource, peer, signal, {
-      // `maxBytes` is optional in pinnedHttpGet, so forwarding undefined removes the
-      // cap entirely instead of inheriting a default. Keep the 50 MiB ceiling when a
-      // caller omits a limit, and honour an explicit tighter one.
-      maxBytes: options.maxBytes ?? MAX_DOWNLOAD_BYTES,
-      // Bound the TCP/TLS setup phase on its own: without this, a peer that never
-      // completes the handshake holds the download until the 60 s first-byte timer
-      // fires. Covers image and video downloads (both go through here).
-      connectTimeoutMs: DOWNLOAD_CONNECT_TIMEOUT_MS,
-      context: `${options.context} download`,
-    }));
-  return download(url, pinned, options.signal);
-}
-
-/**
- * Fetch a provider-returned image URL after destination-policy + pinned HTTPS.
- * Redirects are not followed: the default pinned GET returns the status, and this
- * helper rejects every non-2xx including 3xx. Throws a message that names the
- * class of failure (scheme / destination kind / download) without reflecting the
- * target URL.
- */
-export async function fetchPublicHttpsImage(
-  url: string,
-  options?: {
-    signal?: AbortSignal;
-    pinnedDownload?: PinnedDownloadFn;
-    maxBytes?: number;
-  },
-): Promise<Response> {
-  const resp = await connectPublicHttps(url, {
-    context: "image",
-    signal: options?.signal,
-    pinnedDownload: options?.pinnedDownload,
-    maxBytes: options?.maxBytes,
-  });
-  if (!resp.ok || (resp.status >= 300 && resp.status < 400)) {
-    try { await resp.body?.cancel(); } catch { /* ignore */ }
-    throw new Error("image download failed");
-  }
-  return resp;
 }
 
 export async function downloadImageToArtifact(

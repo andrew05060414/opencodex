@@ -5,7 +5,7 @@ import type { AdapterEvent, OcxParsedRequest, OcxProviderConfig } from "../types
 import { namespacedToolName } from "../types";
 import { createOpenAIChatAdapter } from "./openai-chat";
 import { M365_COPILOT_BASE_URL } from "../providers/m365-copilot-models";
-import { m365CopilotClaims } from "../oauth/m365-copilot";
+import { m365CopilotClaims } from "./m365-copilot/claims";
 import { SendBudgetExhaustedError, providerErrorDestinationLabel } from "../lib/upstream-retry";
 import { estimateTokens } from "../lib/token-estimate";
 import { formatMessages, formatToolResponse, parseToolAnswer, type Message, type ToolDef, type ToolChoice } from "./m365-copilot/tools";

@@ -135,8 +135,10 @@ interface ConnectFrame {
   eos: boolean;
 }
 
+export const MAX_CONNECT_FRAME_OUTPUT_BYTES = 16 * 1024 * 1024;
+
 /** Parse all Connect-streaming frames out of a response body. */
-export function parseConnectFrames(buf: Buffer): ConnectFrame[] {
+export function parseConnectFrames(buf: Buffer, maxOutputBytes = MAX_CONNECT_FRAME_OUTPUT_BYTES): ConnectFrame[] {
   const out: ConnectFrame[] = [];
   let i = 0;
   while (i + 5 <= buf.length) {
@@ -145,10 +147,8 @@ export function parseConnectFrames(buf: Buffer): ConnectFrame[] {
     if (i + 5 + len > buf.length) break;
     let payload = buf.slice(i + 5, i + 5 + len);
     if (flags & 0x01) {
-      // Compressed frame. If gunzip fails the frame is genuinely corrupt
-      // — surfacing as a thrown error beats parsing raw gzip bytes as proto
-      // (which previously produced misleading "yielded bad wire type" downstream).
-      payload = zlib.gunzipSync(payload);
+      // Bound decompression output to prevent zip bombs on Connect frames.
+      payload = zlib.gunzipSync(payload, { maxOutputLength: maxOutputBytes });
     }
     out.push({ flags, payload, eos: (flags & 0x02) !== 0 });
     i += 5 + len;

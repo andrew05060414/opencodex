@@ -1,6 +1,6 @@
 import { markProxyError } from "../../lib/client-error-body";
 import type { AdapterEvent } from "../../types";
-import { m365CopilotClaims } from "../../oauth/m365-copilot";
+import { m365CopilotClaims } from "./claims";
 import { getToneForModel, m365CopilotScenario, M365_COPILOT_BASE_URL } from "../../providers/m365-copilot-models";
 import { resolveProviderEgress, providerSocketRoute } from "../../lib/provider-egress";
 import { effectiveProxyFor, explicitProxyExemptedError, isSocks5ProxyUrl, noProxyMatches, processNoProxyExempts } from "../../lib/proxy-env";

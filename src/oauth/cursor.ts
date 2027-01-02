@@ -7,6 +7,7 @@
  * is sent only to /auth/poll. Tokens and the verifier are never logged — thrown errors and progress
  * messages are status/string only.
  */
+import { decodeCursorJwtPayload } from "../adapters/cursor/jwt-payload";
 import { CredentialNotSentError, OAuthTokenEndpointError, reportRotatedToken, sendTokenRequest, type ReportRotatedToken } from "./credential-protocol/exchange";
 import { generatePKCE } from "./pkce";
 import type { OAuthController, OAuthCredentials } from "./types";
@@ -31,23 +32,6 @@ export interface CursorAuthParams {
   challenge: string;
   uuid: string;
   loginUrl: string;
-}
-
-interface CursorJwtPayload {
-  sub?: unknown;
-  email?: unknown;
-  exp?: unknown;
-}
-
-export function decodeCursorJwtPayload(token: string): CursorJwtPayload | undefined {
-  const parts = token.split(".");
-  const payload = parts[1];
-  if (parts.length !== 3 || !payload) return undefined;
-  try {
-    return JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as CursorJwtPayload;
-  } catch {
-    return undefined;
-  }
 }
 
 export function credentialsFromCursorTokens(accessToken: string, refreshToken: string): OAuthCredentials {

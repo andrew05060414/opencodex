@@ -1,5 +1,6 @@
 import { clientFacingModelText, type ClientFacingModelLabel } from "../../lib/error-destination";
-import { collapseDevinModelUid, DEVIN_MODEL_CONTEXT_WINDOWS } from "../../adapters/devin/live-models";
+import { DEVIN_MODEL_CONTEXT_WINDOWS } from "../../adapters/devin/live-models";
+import { collapseDevinModelUid } from "../../adapters/devin/model-id";
 import { openAIChatSerializesThinking } from "../../adapters/openai-chat/messages";
 import {
   nativeOpenAiContextWindow,

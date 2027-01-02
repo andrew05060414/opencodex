@@ -1,3 +1,4 @@
+import { isNewReasoningLevel } from "./lib/reasoning-levels";
 import type { OcxProviderConfig } from "./types";
 import { modelInList } from "./types";
 import { dropLearnedUnsupportedReasoningEfforts, ensureReasoningMetadataSnapshot, reasoningEffortsFromMetadata } from "./providers/reasoning-metadata";
@@ -74,14 +75,7 @@ export function isDeclaredReasoningEffort(effort: string): boolean {
   return effort === "none" || effort === "minimal" || CODEX_REASONING_SET.has(effort);
 }
 
-const LEVEL_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
-/** Words providers list beside levels that switch reasoning instead of grading it. Persistent has its own rules. */
-const NOT_A_LEVEL = new Set(["enabled", "disabled", "on", "off", "true", "false", "auto", "default", PERSISTENT_REASONING_EFFORT]);
-
-/** True for a level name this version has no rank for, as a provider can add at any time (#10031). */
-export function isNewReasoningLevel(effort: unknown): boolean {
-  return typeof effort === "string" && LEVEL_NAME.test(effort) && !NOT_A_LEVEL.has(effort) && !isDeclaredReasoningEffort(effort);
-}
+export { isNewReasoningLevel };
 
 /** A level a person may list for a model: a known one, or one their provider added since. */
 export function isListableReasoningLevel(effort: unknown): boolean {

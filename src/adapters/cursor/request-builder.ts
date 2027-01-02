@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isQualifiedToolChoiceName, type OcxMessage, type OcxParsedRequest } from "../../types";
 import { normalizeCursorIdentityScope } from "./bounded-map";
-import { isNewReasoningLevel } from "../../reasoning-effort";
+import { isNewReasoningLevel } from "../../lib/reasoning-levels";
 import type { AdapterReasoningLog } from "../base";
 import { cursorGrokFastSelection, parseCursorVariantId, resolveCursorSelection } from "./catalog";
 import {

@@ -1,3 +1,5 @@
+import { m365CopilotClaims } from "../adapters/m365-copilot/claims";
+export { m365CopilotClaims } from "../adapters/m365-copilot/claims";
 import { OAuthTokenEndpointError, reportRotatedToken, sendTokenRequest, type ReportRotatedToken } from "./credential-protocol/exchange";
 import type { OAuthController, OAuthCredentials } from "./types";
 import { generatePKCE } from "./pkce";
@@ -8,16 +10,6 @@ export const M365_COPILOT_CLIENT_ID = "c0ab8ce9-e9a0-42e7-b064-33d422df41f1";
 export const M365_COPILOT_REDIRECT_URI = "https://login.microsoftonline.com/common/oauth2/nativeclient";
 const AUTHORITY = "https://login.microsoftonline.com/organizations/oauth2/v2.0";
 const SCOPE = "openid profile offline_access https://substrate.office.com/sydney/M365Chat.Read https://substrate.office.com/sydney/sydney.readwrite";
-
-export interface M365CopilotClaims { oid: string; tid: string; exp: number; preferred_username?: string; upn?: string }
-export function m365CopilotClaims(token: string): M365CopilotClaims {
-  try {
-    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
-    const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!guid.test(claims.oid) || !guid.test(claims.tid) || !Number.isFinite(claims.exp)) throw new Error();
-    return claims;
-  } catch { throw new Error("Microsoft 365 Copilot returned an invalid work-account token"); }
-}
 
 export function m365CopilotAuthorizationUrl(challenge: string, state: string): string {
   const url = new URL(AUTHORITY + "/authorize");
