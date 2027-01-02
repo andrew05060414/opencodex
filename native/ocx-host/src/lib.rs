@@ -44,6 +44,7 @@ pub mod turn_guard;
 pub mod turn_lifecycle;
 pub mod upstream_http;
 pub mod usage_store;
+pub mod vendor_adapters;
 pub mod worker_client;
 pub mod ws;
 
