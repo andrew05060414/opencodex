@@ -7,6 +7,7 @@ pub mod advisor;
 pub mod attestation;
 pub mod auth;
 pub mod background_audit;
+pub mod catalog;
 pub mod child_supervisor;
 pub mod combo;
 pub mod combo_cooldown;

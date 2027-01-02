@@ -186,6 +186,58 @@ impl Drop for ConfigMutationLock {
     }
 }
 
+/// Non-blocking cross-process SQLite `BEGIN IMMEDIATE` transaction lock compatible with
+/// `bun:sqlite`'s `PRAGMA busy_timeout = 0; BEGIN IMMEDIATE` serialization on Unix & Windows.
+pub struct SqliteImmediateLock {
+    conn: Connection,
+    open: bool,
+}
+
+impl SqliteImmediateLock {
+    /// Opens an already-verified SQLite lock database without creating a new file or
+    /// starting a transaction yet, so callers can re-verify path identity / symlink /
+    /// permissions before acquiring the write lock.
+    pub fn open(db_path: &Path) -> Result<Self, ConfigLockError> {
+        let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(classify_sqlite_error)?;
+        Ok(Self { conn, open: false })
+    }
+
+    /// Acquires SQLite's RESERVED write lock immediately (`busy_timeout = 0`), failing fast
+    /// with `ConfigLockError::Busy` if another process or connection holds it.
+    pub fn begin_immediate(&mut self) -> Result<(), ConfigLockError> {
+        self.conn
+            .busy_timeout(Duration::ZERO)
+            .map_err(classify_sqlite_error)?;
+        self.conn
+            .execute_batch("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE;")
+            .map_err(classify_sqlite_error)?;
+        self.open = true;
+        Ok(())
+    }
+
+    /// Commits and releases the `BEGIN IMMEDIATE` transaction.
+    pub fn commit(mut self) -> Result<(), ConfigLockError> {
+        if !self.open {
+            return Ok(());
+        }
+        self.conn
+            .execute_batch("COMMIT;")
+            .map_err(classify_sqlite_error)?;
+        self.open = false;
+        Ok(())
+    }
+}
+
+impl Drop for SqliteImmediateLock {
+    fn drop(&mut self) {
+        if self.open {
+            let _ = self.conn.execute_batch("ROLLBACK;");
+            self.open = false;
+        }
+    }
+}
+
 pub fn with_config_mutation_lock<T, E, F>(home_dir: &Path, f: F) -> Result<T, E>
 where
     E: From<ConfigLockError>,

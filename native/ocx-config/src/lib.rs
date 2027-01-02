@@ -25,7 +25,8 @@ pub use document::{
 };
 pub use lock::{
     CONFIG_MUTATION_COMMIT_WAIT_MS, CONFIG_MUTATION_DB_FILENAME, ConfigLockError,
-    ConfigMutationLock, GenerationObservation, observe_generation, with_config_mutation_lock,
+    ConfigMutationLock, GenerationObservation, SqliteImmediateLock, observe_generation,
+    with_config_mutation_lock,
 };
 pub use merge::{MergeError, MergeSummary, apply_merge_patch, apply_merge_patch_str};
 pub use provenance::{CONFIG_REBASE_PROVENANCE_KEY, ConfigProvenance};
