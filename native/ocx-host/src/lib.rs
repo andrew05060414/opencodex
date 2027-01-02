@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod account_pool;
 pub mod attestation;
 pub mod auth;
 pub mod background_audit;
