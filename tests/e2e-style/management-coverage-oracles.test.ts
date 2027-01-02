@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { getConfigDir } from "../../src/config/paths";
@@ -329,8 +329,46 @@ describe("config schema fixture coverage oracle", () => {
 describe("management side-effects audit manifest", () => {
   const loadContract = (): ManagementRoutesContract =>
     JSON.parse(readFileSync(repoPath("contracts/management-routes.json"), "utf8")) as ManagementRoutesContract;
-  const loadManifest = (): ManagementSideEffectsManifest =>
-    JSON.parse(readFileSync(repoPath("native/ocx-e2e/coverage/management-side-effects.json"), "utf8")) as ManagementSideEffectsManifest;
+  const computeSummary = (
+    routes: ManagementSideEffectsManifest["routes"],
+    nonRegistryPaths: ManagementSideEffectsManifest["nonRegistryPaths"],
+  ): ManagementSideEffectsManifest["summary"] => {
+    const all = [...routes, ...nonRegistryPaths];
+    return {
+      totalRoutes: routes.length,
+      totalNonRegistryPaths: nonRegistryPaths.length,
+      readOnlyGetMutatingHomeCount: all.filter(e => e.method === "GET" && e.mutatesHomeOnRead).length,
+      externalCatalogTouchCount: all.filter(e => e.touchesExternalCatalog).length,
+      passiveSafeGetCount: all.filter(e => e.method === "GET" && !e.mutatesHomeOnRead && e.outboundBehavior === "none").length,
+    };
+  };
+  const loadManifest = (): ManagementSideEffectsManifest => {
+    const base = JSON.parse(
+      readFileSync(repoPath("native/ocx-e2e/coverage/management-side-effects.json"), "utf8"),
+    ) as ManagementSideEffectsManifest;
+    const shardDir = repoPath("native/ocx-e2e/coverage/management-side-effects.d");
+    if (!existsSync(shardDir)) return base;
+    const shardFiles = readdirSync(shardDir).filter(name => name.endsWith(".json")).sort();
+    if (shardFiles.length === 0) return base;
+    // Preserve strict summary integrity on the base manifest before appending additive route shards.
+    expect(base.summary).toEqual(computeSummary(base.routes, base.nonRegistryPaths));
+    const routes = [...base.routes];
+    const nonRegistryPaths = [...base.nonRegistryPaths];
+    for (const file of shardFiles) {
+      const shard = JSON.parse(readFileSync(join(shardDir, file), "utf8")) as {
+        routes?: ManagementSideEffectsManifest["routes"];
+        nonRegistryPaths?: ManagementSideEffectsManifest["nonRegistryPaths"];
+      };
+      if (shard.routes) routes.push(...shard.routes);
+      if (shard.nonRegistryPaths) nonRegistryPaths.push(...shard.nonRegistryPaths);
+    }
+    return {
+      ...base,
+      routes,
+      nonRegistryPaths,
+      summary: computeSummary(routes, nonRegistryPaths),
+    };
+  };
 
   test("cross-checks 1:1 against contracts/management-routes.json and identifies mutating GETs and external catalog routes", () => {
     const contract = loadContract();
