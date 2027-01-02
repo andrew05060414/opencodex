@@ -9,6 +9,7 @@ pub mod credits;
 pub mod dashboard;
 pub mod diagnostics;
 pub mod drain;
+pub mod endpoints;
 pub mod errors;
 pub mod health;
 pub mod http;
