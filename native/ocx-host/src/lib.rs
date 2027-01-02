@@ -27,6 +27,7 @@ pub mod ledgers;
 pub mod lifecycle;
 pub mod link_caps;
 pub mod link_runtime;
+pub mod link_supervisor;
 pub mod listener;
 pub mod live_state;
 pub mod management;
