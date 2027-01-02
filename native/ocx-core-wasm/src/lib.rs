@@ -72,8 +72,8 @@ pub use cost::{
 pub use credential::{Credential, InvalidCredential, credential_generation};
 pub use pool::{
     DEFAULT_MAX_FAILOVERS, PoolAccount, PoolRequestError, PoolSelectionDecision,
-    PoolSelectionRequest, SelectionReason, SelectionStrategy, SkipReason, SkippedAccount,
-    fail_over_after_429, select_account,
+    PoolSelectionRequest, QuotaTarget, SIGN_IN_VERDICT_TTL_MS, SelectionReason, SelectionStrategy,
+    SkipReason, SkippedAccount, fail_over_after_429, select_account,
 };
 pub use protocol::{
     ProtocolCommitDecisionWire, ProtocolDecodeSseRequest, ProtocolDecodeSseResponse, ProtocolError,
@@ -82,14 +82,14 @@ pub use protocol::{
     inspect_body_replay_veto,
 };
 pub use quota::{
-    CODEX_CAPACITY_MAX_QUOTA_AGE_MS, MAX_JS_DATE_MS, MAX_SAFE_JS_INTEGER, ModelFamily,
-    ParsedCreditsUsd, ParsedCursorPlanMetadata, ParsedQuotaWindow, ParsedUnknownBudgetWindow,
-    ParsedVendorQuota, PooledAccountInput, PooledQuotaError, PooledQuotaRequest,
-    PooledQuotaResponse, PooledWindowInput, PooledWindowOutput, QuotaBucket, QuotaGroup,
-    QuotaPoolSource, QuotaPoolUnit, QuotaPoolWindowKind, QuotaSource, QuotaStatus, QuotaWindow,
-    UnifiedAccountQuota, UsageParseError, VendorQuotaOutcomeKind, VendorQuotaParseError,
-    VendorQuotaRequest, VendorQuotaResponse, VendorQuotaVendor, classify_usage_failure,
-    epoch_millis, normalize_percent, normalize_pooled_quota, normalize_reset_at,
-    normalize_utilization_ratio, parse_usage_output, parse_vendor_quota, percent_to_ratio,
-    to_finite_number,
+    AccountRefusal, CODEX_CAPACITY_MAX_QUOTA_AGE_MS, MAX_JS_DATE_MS, MAX_SAFE_JS_INTEGER,
+    ModelFamily, ParsedCreditsUsd, ParsedCursorPlanMetadata, ParsedQuotaWindow,
+    ParsedUnknownBudgetWindow, ParsedVendorQuota, PooledAccountInput, PooledQuotaError,
+    PooledQuotaRequest, PooledQuotaResponse, PooledWindowInput, PooledWindowOutput, QuotaBucket,
+    QuotaGroup, QuotaPoolSource, QuotaPoolUnit, QuotaPoolWindowKind, QuotaSource, QuotaStatus,
+    QuotaWindow, UnifiedAccountQuota, UsageParseError, VendorQuotaOutcomeKind,
+    VendorQuotaParseError, VendorQuotaRequest, VendorQuotaResponse, VendorQuotaVendor,
+    classify_usage_failure, epoch_millis, normalize_percent, normalize_pooled_quota,
+    normalize_reset_at, normalize_utilization_ratio, parse_usage_output, parse_vendor_quota,
+    percent_to_ratio, to_finite_number,
 };

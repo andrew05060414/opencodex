@@ -15,6 +15,8 @@ multi-account pool selection, and a sans-IO circuit breaker.
 - `native/ocx-core-wasm/src/quota/mod.rs` (with `agy.rs`, `wire.rs`, `cursor.rs`, `pooled.rs`,
   `anthropic.rs`, `vendors_oauth.rs`, `vendors_sub.rs`, `vendors_coding.rs`, `vendors_balance.rs`,
   and `vendors_gateway.rs`)
+  owns the shared Rust quota types (`UnifiedAccountQuota`, `QuotaGroup` with `informational`,
+  `AccountRefusal`, `QuotaBucket`, `ModelFamily`, `QuotaSource`, `QuotaStatus`, `QuotaWindow`) and
   parses official `agy` usage JSON payloads with strict UTC ISO-8601 timestamps, finite-float
   clamping (`-0.0 -> 0.0`), and privacy-safe failure classification (`not_eligible`, `needs_login`,
   `error`), plus unified pure vendor quota response parsers (Cursor, Anthropic, Antigravity, xAI,
@@ -24,7 +26,9 @@ multi-account pool selection, and a sans-IO circuit breaker.
   Every parsed window enforces `[0.0, 1.0]` utilization ratios, epoch-millisecond reset timestamps,
   and explicit parse error variants for malformed or unrecognized upstream payloads. `goat2-usage`
   reads each `agy` bucket and its reset time while `agy.rs` keeps the groups, first-id retention,
-  exact fraction, error codes, and strict UTC filtering.
+  exact fraction, error codes, and strict UTC filtering. `native/ocx-acp` and `native/ocx-child`
+  reuse `ocx-core-wasm::quota` and `ocx-core-wasm::pool` directly instead of maintaining duplicate
+  Rust copies.
 - `native/ocx-core-wasm/src/circuit_breaker.rs` implements a deterministic `Closed -> Open -> Half-Open`
   circuit breaker with `failureThreshold`, `successThreshold`, `openTimeoutMs`,
   `halfOpenMaxProbes` concurrency caps, monotonic `generation` fencing, double-settlement

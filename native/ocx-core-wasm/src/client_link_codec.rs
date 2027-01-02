@@ -54,8 +54,8 @@ pub(crate) fn decode_base64url(input: &str) -> Result<Vec<u8>, LinkError> {
     };
 
     let mut out = Vec::with_capacity((body.len() * 3) / 4);
-    let mut chunks = body.chunks_exact(4);
-    for chunk in &mut chunks {
+    let (chunks, rem) = body.as_chunks::<4>();
+    for chunk in chunks {
         let (Some(a), Some(b), Some(c), Some(d)) =
             (val(chunk[0]), val(chunk[1]), val(chunk[2]), val(chunk[3]))
         else {
@@ -69,7 +69,6 @@ pub(crate) fn decode_base64url(input: &str) -> Result<Vec<u8>, LinkError> {
         out.push((c << 6) | d);
     }
 
-    let rem = chunks.remainder();
     match rem.len() {
         0 => {}
         2 => {

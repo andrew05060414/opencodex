@@ -21,8 +21,9 @@ use serde_json::Value;
 
 pub(crate) use agy::normalize_fraction;
 pub use agy::{
-    MAX_SAFE_JS_INTEGER, ModelFamily, QuotaBucket, QuotaGroup, QuotaSource, QuotaStatus,
-    QuotaWindow, UnifiedAccountQuota, UsageParseError, classify_usage_failure, parse_usage_output,
+    AccountRefusal, MAX_SAFE_JS_INTEGER, ModelFamily, QuotaBucket, QuotaGroup, QuotaSource,
+    QuotaStatus, QuotaWindow, UnifiedAccountQuota, UsageParseError, classify_usage_failure,
+    parse_usage_output,
 };
 pub use pooled::{
     CODEX_CAPACITY_MAX_QUOTA_AGE_MS, PooledAccountInput, PooledQuotaError, PooledQuotaRequest,
