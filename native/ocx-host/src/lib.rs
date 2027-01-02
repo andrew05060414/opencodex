@@ -13,6 +13,7 @@ pub mod errors;
 pub mod health;
 pub mod http;
 pub mod listener;
+pub mod live_state;
 pub mod management;
 pub mod peer_scope;
 pub mod preflight;
@@ -33,5 +34,8 @@ pub mod usage_store;
 pub use config::{CliArgs, ComboConfig, ComboTarget, HostConfig, ProviderConfig};
 pub use errors::HostError;
 pub use listener::{RunningServer, start_server};
+pub use live_state::{
+    LiveConfigSnapshot, LiveConfigState, ReloadError, ReloadErrorKind, ReloadOutcome, ReloadStatus,
+};
 pub use secret::SecretString;
 pub use state::HostState;
