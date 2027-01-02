@@ -5,6 +5,7 @@ pub mod auth;
 pub mod child_supervisor;
 pub mod combo_cooldown;
 pub mod config;
+pub mod continuation;
 pub mod credits;
 pub mod dashboard;
 pub mod diagnostics;
