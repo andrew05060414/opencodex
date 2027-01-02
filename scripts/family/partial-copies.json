@@ -70,6 +70,18 @@
     {
       "path": "native/ocx-acp/src/turn/output.rs",
       "reason": "Recognizes the GOAT credential prefix while streaming output through the shared redaction crate."
+    },
+    {
+      "path": "native/ocx-host/src/link_runtime/child_ops/mod.rs",
+      "reason": "Defines the InstallKind::Goat variant for detecting GOAT-managed opencodex installs."
+    },
+    {
+      "path": "native/ocx-host/src/link_runtime/child_ops/plan_parse.rs",
+      "reason": "Detects GOAT-managed opencodex install paths when classifying remote update plans."
+    },
+    {
+      "path": "native/ocx-host/src/link_runtime/child_ops/reasons.rs",
+      "reason": "Defines the ChildReason::Goat wire reason for GOAT-managed install classification."
     }
   ]
 }

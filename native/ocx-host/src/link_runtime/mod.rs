@@ -1,10 +1,13 @@
+pub mod child_ops;
 pub mod child_update;
 pub mod child_update_journal;
+pub mod client_lifecycle;
 pub mod clock;
 pub mod crypto_codec;
 pub mod fs_io;
 pub mod liveness;
 pub mod quota;
+pub mod revoke_join;
 pub mod routing;
 pub mod store;
 pub mod tombstones;
