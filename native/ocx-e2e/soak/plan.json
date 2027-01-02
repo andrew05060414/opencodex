@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "planId": "ocx-p17-24h-open-loop-v1",
+  "seed": 20261219,
+  "warmupHours": 6,
+  "totalDurationHours": 24,
+  "sidecarMode": "off",
+  "upstreamPolicy": {
+    "externalNetworkAllowed": false,
+    "loopbackOnly": true,
+    "allowedHosts": ["127.0.0.1", "::1", "localhost"]
+  },
+  "sharedEngineEnv": {
+    "OPENCODEX_SOAK_LOOPBACK_ONLY": "1",
+    "OPENCODEX_DISABLE_TELEMETRY": "1"
+  },
+  "segments": [
+    {
+      "id": "idle_a",
+      "kind": "idle",
+      "phase": "idle_initial",
+      "durationMs": 3600000,
+      "targetArrivalRateRps": 0,
+      "concurrencyCap": 1,
+      "minAchievedRateRatio": 1.0,
+      "payloadProfile": "none",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/health"
+    },
+    {
+      "id": "steady_stream",
+      "kind": "sse_stream",
+      "phase": "warmup",
+      "durationMs": 18000000,
+      "targetArrivalRateRps": 4.0,
+      "concurrencyCap": 16,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "sse_text_4k",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/v1/responses"
+    },
+    {
+      "id": "heavy_tools",
+      "kind": "tool_calls",
+      "phase": "steady",
+      "durationMs": 10800000,
+      "targetArrivalRateRps": 2.5,
+      "concurrencyCap": 12,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "multi_tool_32k",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/v1/responses"
+    },
+    {
+      "id": "websocket",
+      "kind": "responses_ws",
+      "phase": "steady",
+      "durationMs": 10800000,
+      "targetArrivalRateRps": 2.0,
+      "concurrencyCap": 10,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "ws_stream_16k",
+      "upstreamEndpoint": "ws://127.0.0.1:0/synthetic/v1/responses/ws"
+    },
+    {
+      "id": "large_payload",
+      "kind": "image_burst",
+      "phase": "burst",
+      "durationMs": 7200000,
+      "postBurstRecoveryCooldownMs": 600000,
+      "targetArrivalRateRps": 1.0,
+      "concurrencyCap": 8,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "image_multimodal_4m",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/v1/responses"
+    },
+    {
+      "id": "failure_burst",
+      "kind": "fault_upstream",
+      "phase": "steady",
+      "durationMs": 7200000,
+      "targetArrivalRateRps": 3.0,
+      "concurrencyCap": 16,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "overload_429_503_cancel",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/v1/faults"
+    },
+    {
+      "id": "acp_sdk",
+      "kind": "acp_stdio",
+      "phase": "steady",
+      "durationMs": 7200000,
+      "targetArrivalRateRps": 1.5,
+      "concurrencyCap": 6,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "acp_jsonrpc_child",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/acp/stdio"
+    },
+    {
+      "id": "config_churn",
+      "kind": "management_reload",
+      "phase": "steady",
+      "durationMs": 7200000,
+      "targetArrivalRateRps": 0.5,
+      "concurrencyCap": 4,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "config_provider_reload",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/api/config"
+    },
+    {
+      "id": "remote_link",
+      "kind": "link_relay",
+      "phase": "steady",
+      "durationMs": 7200000,
+      "targetArrivalRateRps": 1.5,
+      "concurrencyCap": 8,
+      "minAchievedRateRatio": 0.95,
+      "payloadProfile": "link_ws_tunnel_8k",
+      "upstreamEndpoint": "ws://127.0.0.1:0/synthetic/link/relay"
+    },
+    {
+      "id": "idle_b",
+      "kind": "idle",
+      "phase": "idle_final",
+      "durationMs": 7200000,
+      "targetArrivalRateRps": 0,
+      "concurrencyCap": 1,
+      "minAchievedRateRatio": 1.0,
+      "payloadProfile": "none",
+      "upstreamEndpoint": "http://127.0.0.1:0/synthetic/health"
+    }
+  ]
+}
