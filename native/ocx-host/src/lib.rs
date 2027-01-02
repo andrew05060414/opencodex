@@ -13,6 +13,7 @@ pub mod drain;
 pub mod endpoints;
 pub mod errors;
 pub mod health;
+pub mod hosted_media_and_ws;
 pub mod http;
 pub mod ledgers;
 pub mod listener;
