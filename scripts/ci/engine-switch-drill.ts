@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   validateRequiredCoverageManifest,
   type ManagementRoutesContractDoc,
+  type RequiredCoverageManifest,
+  type RequiredRouteEntry,
 } from "../../native/ocx-e2e/cases/switch/coverage-gate";
 import {
   loadDrillSpec,
@@ -21,6 +23,76 @@ const REPO_ROOT = resolve(dirname(import.meta.path), "..", "..");
 
 export { loadDrillSpec, resolveOcxHostBinary, runEngineSwitchDrill };
 
+interface RequiredCoverageDropInShard {
+  schemaVersion?: number;
+  routes?: RequiredRouteEntry[];
+  nonRegistryPaths?: RequiredRouteEntry[];
+  blockedAttribution?: RequiredCoverageManifest["blockedAttribution"];
+}
+
+export function loadRequiredCoverageManifest(relPath: string): RequiredCoverageManifest {
+  const base = JSON.parse(readFileSync(join(REPO_ROOT, relPath), "utf8")) as RequiredCoverageManifest;
+  const shardsDir = join(REPO_ROOT, "native/ocx-e2e/coverage/required/shards");
+  if (!existsSync(shardsDir)) return base;
+  const shardFiles = readdirSync(shardsDir).filter((f) => f.endsWith(".json")).sort();
+  if (shardFiles.length === 0) return base;
+
+  const byPhase = { ...base.contractSummary.byPhase };
+  let totalRoutes = base.contractSummary.totalRoutes;
+  let totalNonRegistryPaths = base.contractSummary.totalNonRegistryPaths;
+  const requiredRoutes = [...base.requiredRoutes];
+  const requiredNonRegistryPaths = [...base.requiredNonRegistryPaths];
+  const blockedMap = new Map(base.blockedAttribution.map((b) => [b.blockerId, { ...b }]));
+
+  for (const file of shardFiles) {
+    const shard = JSON.parse(readFileSync(join(shardsDir, file), "utf8")) as RequiredCoverageDropInShard;
+    if (shard.schemaVersion !== 1) {
+      throw new Error(`Invalid required-coverage drop-in shard ${file}: schemaVersion must be 1`);
+    }
+    for (const entry of shard.routes ?? []) {
+      totalRoutes += 1;
+      byPhase[entry.phase] += 1;
+      if (entry.phase === base.targetPhase) requiredRoutes.push(entry);
+    }
+    for (const entry of shard.nonRegistryPaths ?? []) {
+      totalNonRegistryPaths += 1;
+      byPhase[entry.phase] += 1;
+      if (entry.phase === base.targetPhase) requiredNonRegistryPaths.push(entry);
+    }
+    for (const item of shard.blockedAttribution ?? []) {
+      const existing = blockedMap.get(item.blockerId);
+      if (existing) {
+        existing.registryRoutes += item.registryRoutes;
+        existing.nonRegistryPaths += item.nonRegistryPaths;
+        existing.total += item.total;
+      } else {
+        blockedMap.set(item.blockerId, { ...item });
+      }
+    }
+  }
+
+  const allRequired = [...requiredRoutes, ...requiredNonRegistryPaths];
+  return {
+    ...base,
+    contractSummary: {
+      totalRoutes,
+      totalNonRegistryPaths,
+      totalEndpoints: totalRoutes + totalNonRegistryPaths,
+      byPhase,
+    },
+    phaseSummary: {
+      totalRequired: allRequired.length,
+      registryRoutes: requiredRoutes.length,
+      nonRegistryPaths: requiredNonRegistryPaths.length,
+      rustPorted: allRequired.filter((e) => e.rustStatus === "ported").length,
+      tsOnlyWithBlocker: allRequired.filter((e) => e.rustStatus !== "ported").length,
+    },
+    requiredRoutes,
+    requiredNonRegistryPaths,
+    blockedAttribution: [...blockedMap.values()],
+  };
+}
+
 export function verifyRequiredCoverageManifests(): { checked: string[]; errors: string[] } {
   const contract = JSON.parse(
     readFileSync(join(REPO_ROOT, "contracts/management-routes.json"), "utf8"),
@@ -31,7 +103,7 @@ export function verifyRequiredCoverageManifests(): { checked: string[]; errors: 
   ];
   const errors: string[] = [];
   for (const rel of manifestRelPaths) {
-    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, rel), "utf8")) as unknown;
+    const manifest = loadRequiredCoverageManifest(rel);
     for (const err of validateRequiredCoverageManifest(manifest, contract)) {
       errors.push(`${rel}: ${err}`);
     }

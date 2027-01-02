@@ -16,6 +16,7 @@ import {
 import {
   evaluateSwitchDrillFailures,
   loadDrillSpec,
+  loadRequiredCoverageManifest,
   resolveOcxHostBinary,
   runEngineSwitchDrill,
   verifyRequiredCoverageManifests,
@@ -31,7 +32,7 @@ function loadContract(): ManagementRoutesContractDoc {
 }
 
 function loadManifest(relPath: string): RequiredCoverageManifest {
-  return JSON.parse(readFileSync(repoPath(relPath), "utf8")) as RequiredCoverageManifest;
+  return loadRequiredCoverageManifest(relPath);
 }
 
 describe("engine switch drill coverage gate", () => {
