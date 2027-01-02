@@ -22,6 +22,7 @@ pub mod preflight;
 pub mod quota_runtime;
 pub mod relay;
 pub mod relay_settle;
+pub mod route;
 pub mod router;
 pub mod secret;
 pub mod security;
