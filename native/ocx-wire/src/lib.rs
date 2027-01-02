@@ -11,6 +11,7 @@ pub mod ir;
 pub mod json_doc;
 pub mod responses;
 pub mod route_classify;
+pub mod vendor_streams;
 
 pub use edit_plan::{
     Edit, EditError, EditKind, EditOutcome, EditPlan, EditStep, EditTrace, EditTraceEntry, Pointer,
