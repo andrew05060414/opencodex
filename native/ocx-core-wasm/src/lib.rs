@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 pub mod abi;
+#[cfg(feature = "catalog")]
+pub mod catalog;
 pub mod circuit_breaker;
 pub mod client_link;
 mod client_link_codec;
@@ -31,6 +33,12 @@ pub use abi::{
     fail_over_after_429_json, normalize_pooled_quota_json, parse_quota_json,
     parse_vendor_quota_json, protocol_decode_sse_json, protocol_evaluate_turn_json,
     select_account_json, sum_provider_costs_json,
+};
+#[cfg(feature = "catalog")]
+pub use abi::{
+    catalog_build_entries_json, catalog_derive_entry_json, catalog_filter_visibility_json,
+    catalog_merge_entries_json, catalog_native_metadata_json, catalog_order_priority_json,
+    catalog_resolve_effort_json,
 };
 pub use circuit_breaker::{
     CircuitAdmissionDecision, CircuitAvailability, CircuitBreakerConfig, CircuitBreakerError,

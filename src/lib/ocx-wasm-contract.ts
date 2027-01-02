@@ -1,5 +1,14 @@
 import { CORE_WASM_ABI, type NativeSetSource } from "./native-set";
 import type {
+  CatalogBuildEntriesRequest,
+  CatalogDeriveEntryRequest,
+  CatalogEffortRequest,
+  CatalogMergeEntriesRequest,
+  CatalogNativeMetadataRequest,
+  CatalogPriorityRequest,
+  CatalogVisibilityRequest,
+} from "./ocx-wasm-catalog";
+import type {
   PooledQuotaRequest, PooledQuotaResponse, VendorQuotaRequest, VendorQuotaResponse,
 } from "./ocx-wasm-quota-contract";
 
@@ -176,6 +185,13 @@ export interface OcxCoreBridge {
   sumProviderCosts(request: SumProviderCostsRequest): AbiResponse<SumProviderCostsResponse>;
   parseVendorQuota(request: VendorQuotaRequest): AbiResponse<VendorQuotaResponse>;
   normalizePooledQuota(request: PooledQuotaRequest): AbiResponse<PooledQuotaResponse>;
+  catalogDeriveEntry(request: CatalogDeriveEntryRequest): AbiResponse<{ entry: Record<string, unknown> }>;
+  catalogBuildEntries(request: CatalogBuildEntriesRequest): AbiResponse<{ entries: Record<string, unknown>[] }>;
+  catalogMergeEntries(request: CatalogMergeEntriesRequest): AbiResponse<{ entries: Record<string, unknown>[] }>;
+  catalogResolveEffort(request: CatalogEffortRequest): AbiResponse<Record<string, unknown>>;
+  catalogFilterVisibility(request: CatalogVisibilityRequest): AbiResponse<Record<string, unknown>>;
+  catalogOrderPriority(request: CatalogPriorityRequest): AbiResponse<Record<string, unknown>>;
+  catalogNativeMetadata(request: CatalogNativeMetadataRequest): AbiResponse<Record<string, unknown>>;
 }
 
 export const utf8Encoder = new TextEncoder();

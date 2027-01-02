@@ -7,6 +7,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[cfg(feature = "catalog")]
+use crate::catalog::{
+    DeriveEntryRequest, EffortRequest, NativeMetadataRequest, ObservedCatalogEntryBuildInput,
+    ObservedCatalogMergeInput, PriorityRequest, VisibilityRequest, handle_build_entries_request,
+    handle_derive_entry_request, handle_effort_request, handle_merge_entries_request,
+    handle_native_metadata_request, handle_priority_request, handle_visibility_request,
+};
 use crate::circuit_breaker::{
     CircuitBreakerConfig, CircuitBreakerSnapshot, CircuitOutcome, evaluate_admission,
     peek_availability, record_outcome,
@@ -242,6 +249,20 @@ pub fn dispatch_json(input: &str) -> String {
         "client_parse_link" => client_parse_link_json(&payload_str),
         "calculate_usage_cost" => calculate_usage_cost_json(&payload_str),
         "sum_provider_costs" => sum_provider_costs_json(&payload_str),
+        #[cfg(feature = "catalog")]
+        "catalog_derive_entry" => catalog_derive_entry_json(&payload_str),
+        #[cfg(feature = "catalog")]
+        "catalog_build_entries" => catalog_build_entries_json(&payload_str),
+        #[cfg(feature = "catalog")]
+        "catalog_merge_entries" => catalog_merge_entries_json(&payload_str),
+        #[cfg(feature = "catalog")]
+        "catalog_resolve_effort" => catalog_resolve_effort_json(&payload_str),
+        #[cfg(feature = "catalog")]
+        "catalog_filter_visibility" => catalog_filter_visibility_json(&payload_str),
+        #[cfg(feature = "catalog")]
+        "catalog_order_priority" => catalog_order_priority_json(&payload_str),
+        #[cfg(feature = "catalog")]
+        "catalog_native_metadata" => catalog_native_metadata_json(&payload_str),
         _ => error_json("unknown_op", "unsupported ABI operation"),
     }
 }
@@ -556,4 +577,88 @@ pub fn sum_provider_costs_json(input: &str) -> String {
     let cost = sum_provider_costs(&req.readings);
     let total = cost.as_ref().map(provider_cost_total);
     AbiResponse::success(SumProviderCostsResponse { cost, total })
+}
+
+#[cfg(feature = "catalog")]
+pub fn catalog_derive_entry_json(input: &str) -> String {
+    let req: DeriveEntryRequest = match parse_exact_object_input(input) {
+        Ok(req) => req,
+        Err(message) => return error_json("invalid_json", message),
+    };
+    match handle_derive_entry_request(&req) {
+        Ok(result) => AbiResponse::success(result),
+        Err(err) => error_json(err.code_str(), err.message),
+    }
+}
+
+#[cfg(feature = "catalog")]
+pub fn catalog_build_entries_json(input: &str) -> String {
+    let req: ObservedCatalogEntryBuildInput = match parse_exact_object_input(input) {
+        Ok(req) => req,
+        Err(message) => return error_json("invalid_json", message),
+    };
+    match handle_build_entries_request(&req) {
+        Ok(result) => AbiResponse::success(result),
+        Err(err) => error_json(err.code_str(), err.message),
+    }
+}
+
+#[cfg(feature = "catalog")]
+pub fn catalog_merge_entries_json(input: &str) -> String {
+    let req: ObservedCatalogMergeInput = match parse_exact_object_input(input) {
+        Ok(req) => req,
+        Err(message) => return error_json("invalid_json", message),
+    };
+    match handle_merge_entries_request(&req) {
+        Ok(result) => AbiResponse::success(result),
+        Err(err) => error_json(err.code_str(), err.message),
+    }
+}
+
+#[cfg(feature = "catalog")]
+pub fn catalog_resolve_effort_json(input: &str) -> String {
+    let req: EffortRequest = match parse_exact_object_input(input) {
+        Ok(req) => req,
+        Err(message) => return error_json("invalid_json", message),
+    };
+    match handle_effort_request(&req) {
+        Ok(result) => AbiResponse::success(result),
+        Err(err) => error_json(err.code_str(), err.message),
+    }
+}
+
+#[cfg(feature = "catalog")]
+pub fn catalog_filter_visibility_json(input: &str) -> String {
+    let req: VisibilityRequest = match parse_exact_object_input(input) {
+        Ok(req) => req,
+        Err(message) => return error_json("invalid_json", message),
+    };
+    match handle_visibility_request(&req) {
+        Ok(result) => AbiResponse::success(result),
+        Err(err) => error_json(err.code_str(), err.message),
+    }
+}
+
+#[cfg(feature = "catalog")]
+pub fn catalog_order_priority_json(input: &str) -> String {
+    let req: PriorityRequest = match parse_exact_object_input(input) {
+        Ok(req) => req,
+        Err(message) => return error_json("invalid_json", message),
+    };
+    match handle_priority_request(&req) {
+        Ok(result) => AbiResponse::success(result),
+        Err(err) => error_json(err.code_str(), err.message),
+    }
+}
+
+#[cfg(feature = "catalog")]
+pub fn catalog_native_metadata_json(input: &str) -> String {
+    let req: NativeMetadataRequest = match parse_exact_object_input(input) {
+        Ok(req) => req,
+        Err(message) => return error_json("invalid_json", message),
+    };
+    match handle_native_metadata_request(&req) {
+        Ok(result) => AbiResponse::success(result),
+        Err(err) => error_json(err.code_str(), err.message),
+    }
 }

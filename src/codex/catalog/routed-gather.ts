@@ -1,5 +1,5 @@
 import { supportsConfiguredFlex, supportsConfiguredUltraFast } from "./configured-tiers";
-import { DEFAULT_MODEL_CACHE_TTL_MS, observeModelCacheRevision } from "../model-cache";
+import { DEFAULT_MODEL_CACHE_TTL_MS, observeModelCacheRevision, registerGatherRoutedModelsInflightClearer } from "../model-cache";
 import type { OcxConfig, OcxProviderConfig } from "../../types";
 import { modelInList } from "../../types";
 import { configuredPersistentReasoning, configuredReasoningEfforts, modelRecordValue } from "../../reasoning-effort";
@@ -97,6 +97,7 @@ export function catalogGatherAdmissionMetrics(): AdmissionMetrics {
 export function clearGatherRoutedModelsInflight(): void {
   gatherInflight.clear();
 }
+registerGatherRoutedModelsInflightClearer(clearGatherRoutedModelsInflight);
 export async function gatherRoutedModels(
   config: OcxConfig,
   options?: GatherRoutedModelsOptions & { onlyProvider?: string },

@@ -9,6 +9,10 @@ publish = false
 [package.metadata.ocx]
 layer = 1
 
+[features]
+default = ["catalog"]
+catalog = []
+
 [lib]
 name = "ocx_core_wasm"
 path = "src/lib.rs"

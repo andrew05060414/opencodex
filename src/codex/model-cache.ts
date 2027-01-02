@@ -426,3 +426,13 @@ export function modelCacheRetainedStoreSnapshot(): RetainedStoreSnapshot {
 export function evictOldestModelCacheForBudget(): number {
   return oldestCachedProvider === undefined ? 0 : deleteCachedProvider(oldestCachedProvider);
 }
+
+let gatherInflightClearer: (() => void) | undefined;
+
+export function registerGatherRoutedModelsInflightClearer(fn: () => void): void {
+  gatherInflightClearer = fn;
+}
+
+export function clearRegisteredGatherRoutedModelsInflight(): void {
+  gatherInflightClearer?.();
+}

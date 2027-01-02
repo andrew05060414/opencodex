@@ -1,7 +1,7 @@
 import { isCodexControlPlaneModel } from "../control-plane-models";
 import { withCodexControlPlaneRows } from "./control-plane";
 import { CODEX_REASONING_LEVELS, type CodexReasoningLevel } from "../../reasoning-effort";
-import { clearModelCache } from "../model-cache";
+import { clearModelCache, clearRegisteredGatherRoutedModelsInflight } from "../model-cache";
 import { routedSlug, slugEquivalenceKey } from "../../providers/slug-codec";
 import { COMBO_NAMESPACE } from "../../combos";
 import { hasOcxComboAuthorship, hasOcxRoutedAuthorship, reapplyRetainedComboDescription, ROUTED_DESCRIPTION_PREFIX } from "./ownership";
@@ -30,7 +30,6 @@ import {
 import { resetBundledCatalogCacheForTests } from "./bundled";
 import { isMultiAgentV2Enabled } from "../features";
 import { clampedDefaultEffort, ensureUltraReasoningLevel, isGpt56NativeSlug } from "./effort";
-import { clearGatherRoutedModelsInflight } from "./routed-gather";
 import { lastDropWarnSignature } from "./model-visibility";
 import {
   accountSelectorShadowCollisionWarnings,
@@ -337,7 +336,7 @@ export function resetCatalogRuntimeStateForTests(): void {
   accountSelectorShadowCollisionWarnings.clear();
   clearLastComboCatalogOmissions();
   clearModelCache(undefined, "eviction");
-  clearGatherRoutedModelsInflight();
+  clearRegisteredGatherRoutedModelsInflight();
 }
 
 export function orderForSubagents(goModels: CatalogModel[], featured?: string[]): CatalogModel[] {
