@@ -12,6 +12,7 @@ pub mod drain;
 pub mod errors;
 pub mod health;
 pub mod http;
+pub mod ledgers;
 pub mod listener;
 pub mod live_state;
 pub mod management;
