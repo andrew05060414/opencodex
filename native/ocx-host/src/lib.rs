@@ -25,6 +25,7 @@ pub mod live_state;
 pub mod management;
 pub mod media_and_sidecar;
 pub mod mgmt_routes_b3;
+pub mod oauth_refresh;
 pub mod peer_scope;
 pub mod preflight;
 pub mod quota_runtime;
