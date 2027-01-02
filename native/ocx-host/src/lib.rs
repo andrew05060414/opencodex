@@ -19,6 +19,7 @@ pub mod ledgers;
 pub mod listener;
 pub mod live_state;
 pub mod management;
+pub mod media_and_sidecar;
 pub mod mgmt_routes_b3;
 pub mod peer_scope;
 pub mod preflight;
