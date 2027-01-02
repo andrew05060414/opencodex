@@ -38,6 +38,7 @@ pub mod turn_lifecycle;
 pub mod upstream_http;
 pub mod usage_store;
 pub mod worker_client;
+pub mod ws;
 
 pub use config::{CliArgs, ComboConfig, ComboTarget, HostConfig, ProviderConfig};
 pub use errors::HostError;
