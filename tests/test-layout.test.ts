@@ -31,6 +31,7 @@ const DOMAINS: Record<string, readonly string[]> = {
   providers: ["cursor", "github-copilot", "kiro", "ollama", "xai"],
   responses: [],
   routing: [],
+  runtime: [],
   server: [],
   service: [],
   storage: [],

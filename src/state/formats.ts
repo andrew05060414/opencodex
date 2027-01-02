@@ -401,6 +401,10 @@ export const STATE_STORE_FORMATS: readonly StateStoreFormat[] = Object.freeze([
   authoritative("update-orchestrated", "update-orchestrated.json", "src/update/orchestrated-session.mjs"),
   authoritative("update-activation-journal", "update/journal.json", "src/update/activation-journal.mjs"),
   authoritative("engine-activation-journal", "update/engine-switch.json", "src/update/activation-journal.mjs"),
+  coordination("engine-switch-reserve", "update/engine-switch.reserve", "src/engine-switch/journal.mjs"),
+  coordination("engine-switch-snapshot", "engine-switch-snapshot.json", "src/engine-switch/preflight.mjs"),
+  coordination("engine-switch-snapshot-complete", "engine-switch-snapshot-complete.json", "src/engine-switch/preflight.mjs"),
+  coordination("credential-engine", "credential-engine.sqlite", "src/engine-switch/ownership.ts"),
 
   // Telemetry.
   authoritative("telemetry-id", "telemetry-id.json", "src/telemetry/install-id.ts"),

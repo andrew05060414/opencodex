@@ -22,6 +22,8 @@ const LISTED_WITHOUT_CAPABILITY: Readonly<Record<string, Readonly<Record<string,
   integration: { claude: "alias of ocx claude", grok: "alias of ocx grok" },
   commandcode: { status: "bare command", show: "alias of status", list: "alias of status", enable: "alias of integration client",
     disable: "alias of integration client", history: "alias of integration client", journal: "alias of history" },
+  engine: { status: "internal engine-switch subcommand", switch: "internal engine-switch subcommand",
+    rollback: "internal engine-switch subcommand", recover: "internal engine-switch subcommand" },
 };
 
 /** Commands whose capabilities stop at the root, or that forward to another command. The list is exact too. */

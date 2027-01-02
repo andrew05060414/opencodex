@@ -24,6 +24,7 @@
       "src/adapters/acp-core/",
       "src/config/",
       "src/codex/",
+      "src/engine-switch/",
       "src/oauth/",
       "src/lib/",
       "src/server/index/",

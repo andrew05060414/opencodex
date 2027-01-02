@@ -33,6 +33,7 @@ import {
 } from "../update/stop-contract.mjs";
 import { takeFlag } from "./runtime-api";
 import { observeStandingStartupRefusal } from "./startup-refusal-status";
+import { isEngineSwitchSubcommand, runEngineSwitchCli, type EngineSwitchCliDeps } from "../engine-switch/cli";
 
 const KEY_SCHEMA_STORES = [
   "config",
@@ -417,16 +418,25 @@ export async function runEngineCommand(
   rawArgs: string[],
   io: {
     deps?: EngineReportDeps;
+    switchDeps?: EngineSwitchCliDeps;
     stdout?: (line: string) => void;
     stderr?: (line: string) => void;
   } = {},
 ): Promise<number> {
+  const firstSubcommand = rawArgs.find(arg => !arg.startsWith("-"));
+  if (isEngineSwitchSubcommand(firstSubcommand)) {
+    return runEngineSwitchCli(rawArgs, {
+      deps: io.switchDeps ?? (io.deps?.configDir ? { configDir: io.deps.configDir } : undefined),
+      stdout: io.stdout,
+      stderr: io.stderr,
+    });
+  }
   const args = [...rawArgs];
   const json = takeFlag(args, "--json");
   const stdout = io.stdout ?? (line => console.log(line));
   const stderr = io.stderr ?? (line => console.error(line));
   if (args.length !== 1 || args[0] !== "report") {
-    stderr("Usage: ocx engine report [--json]");
+    stderr("Usage: ocx engine report [--json] | status|switch <ts|rust>|rollback|recover [--json]");
     return 64;
   }
   try {

@@ -239,4 +239,16 @@ A filesystem that reports a held lock for every attempt cannot be told apart fro
 One that grants every lock without excluding anyone is noticed only when the previous holder is still
 running on the same machine.
 
+## Engine switch ownership and recovery
+
+Internal-only engine switches are driven by `src/engine-switch/` (`journal.mjs`, `preflight.mjs`,
+`controller.mjs`, `ownership.ts`, `recover.mjs`, and `cli.ts`) under the shared `update/journal.lock`
+and `update/engine-switch.json` (`kind: "engine"`). Switching to `rust` requires a signed bundle
+manifest with `engineChannel: "internal"`; public builds stay on `engine: "ts"` and reject `rust`.
+Offline ownership handoff acquires `home-lease.sqlite` before `spend-ledger-owner.sqlite`, fails
+closed on unsupported locks or unsettled `credential-wal/` records, advances `writerEpoch`, and
+records the active owner in `credential-engine.sqlite`. Recovery (`recover.mjs`) is idempotent across
+all kill-points, preserves credentials (`auth.json`, `codex-accounts.json`, `usage.jsonl`, spend
+ledgers) and user `config.json` edits, and escalates to `recovery-required` if neither engine starts.
+
 tests/lib/home-lease.test.ts and tests/cli/cli-start-home-lease.test.ts cover this document.
