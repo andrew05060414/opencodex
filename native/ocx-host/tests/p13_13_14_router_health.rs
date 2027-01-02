@@ -366,7 +366,9 @@ async fn p13_14_memory_metrics_and_package_replacement_guard() {
     fs::rename(&tmp, &manifest).unwrap();
 
     let challenge = attestation::create_secret().unwrap();
-    let secret = fs::read_to_string(home.dir.join(attestation::SECRET_FILE)).unwrap();
+    let secret = ocx_host::identity::read_runtime_port(&home.dir)
+        .expect("runtime-port.json")
+        .attestation_secret;
     let (st, hdrs, body) = send_custom(
         port,
         Method::GET,

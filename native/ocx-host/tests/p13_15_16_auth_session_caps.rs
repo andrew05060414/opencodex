@@ -331,7 +331,9 @@ async fn p13_16_pairing_grant_flow_and_remembered_device_reading() {
     let server = spawn_host(&home, HostConfig::default()).await;
     let port = server.port();
     let origin = format!("http://127.0.0.1:{port}");
-    let secret = fs::read_to_string(home.dir.join(attestation::SECRET_FILE)).unwrap();
+    let secret = ocx_host::identity::read_runtime_port(&home.dir)
+        .expect("runtime-port.json")
+        .attestation_secret;
     let pid = std::process::id();
     let now = unix_now_ms();
     let exp = now + 8_000;
@@ -525,7 +527,9 @@ async fn p13_16_all_seven_one_time_capabilities_enforce_single_use_and_scope() {
     let home = TestHome::new("p13_16_seven_caps");
     let server = spawn_host(&home, make_host_config(1, 1)).await;
     let port = server.port();
-    let secret = fs::read_to_string(home.dir.join(attestation::SECRET_FILE)).unwrap();
+    let secret = ocx_host::identity::read_runtime_port(&home.dir)
+        .expect("runtime-port.json")
+        .attestation_secret;
     let pid = std::process::id();
     let pid_str = pid.to_string();
     let now = unix_now_ms();

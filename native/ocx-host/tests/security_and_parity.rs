@@ -67,7 +67,10 @@ fn p1_sec_2_admin_token_rejects_symlink_and_oversized_file() {
     }
 
     let created = load_or_create_admin_token(&home.dir, None).unwrap();
-    assert_eq!(created.len(), 64);
+    assert_eq!(created.len(), ocx_host::security::ADMIN_TOKEN_LEN);
+    assert!(ocx_host::security::is_valid_admin_token(
+        created.expose_secret()
+    ));
     assert_eq!(
         load_or_create_admin_token(&home.dir, None).unwrap(),
         created

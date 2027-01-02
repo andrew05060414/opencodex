@@ -274,3 +274,36 @@ pub mod process {
         std::process::Command::new(program)
     }
 }
+
+pub fn find_bun() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = [
+        std::env::var_os("BUN_BIN").map(PathBuf::from),
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".bun/bin/bun")),
+        Some(PathBuf::from("/usr/local/bin/bun")),
+        Some(PathBuf::from("/usr/bin/bun")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if let Some(paths) = std::env::var_os("PATH") {
+        let exe_name = if cfg!(windows) { "bun.exe" } else { "bun" };
+        for dir in std::env::split_paths(&paths) {
+            candidates.push(dir.join(exe_name));
+        }
+    }
+    for cand in candidates {
+        if cand.is_file()
+            && process::command(&cand)
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        {
+            return Some(cand);
+        }
+    }
+    match process::command("bun").arg("--version").output() {
+        Ok(out) if out.status.success() => Some(PathBuf::from("bun")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        _ => None,
+    }
+}

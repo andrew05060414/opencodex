@@ -1054,6 +1054,7 @@ dependencies = [
  "ocx-config",
  "ocx-protocol",
  "rcgen",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

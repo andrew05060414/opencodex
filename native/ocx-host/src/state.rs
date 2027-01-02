@@ -1,29 +1,32 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
+use tokio_util::sync::CancellationToken;
 
 use crate::auth::ManagementAuthRuntime;
 use crate::combo_cooldown::ComboCooldowns;
 use crate::config::HostConfig;
 use crate::diagnostics;
-use crate::errors::{BindError, HostError};
+use crate::drain::ConnectionTracker;
+use crate::errors::HostError;
 use crate::health::PackageReplacementGuard;
+use crate::identity::{RuntimePortRecord, remove_runtime_port_if_owned, write_runtime_port};
+use crate::lease::WriterLease;
+use crate::lifecycle::{LifecyclePhase, LifecycleState};
 use crate::peer_scope::ProxyDeclaration;
 use crate::secret::{
     REDACTED, SecretString, register_redacted_secret, register_url_userinfo_secret,
 };
 use crate::usage_store::{LoadedHistory, LogStore, UsageLoadStats, UsageRange};
 pub use crate::usage_store::{now_iso8601_utc, unix_now_ms};
+pub use crate::usage_writer::UsageLogWriter;
 
 /// P1-S2: Upper bound on retained in-memory request log rows (FIFO eviction).
 pub const MAX_IN_MEMORY_LOGS: usize = 2000;
@@ -32,10 +35,6 @@ pub const DEFAULT_SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// CR-R2#7: Bounded wait for management reads and shutdown usage.jsonl barriers.
 pub const USAGE_READ_FLUSH_TIMEOUT: Duration = Duration::from_millis(150);
 pub const USAGE_SHUTDOWN_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
-const USAGE_DROP_TIMEOUT: Duration = Duration::from_millis(500);
-const USAGE_WRITER_QUEUE_CAP: usize = 4096;
-/// Held exclusively by the host serving a home directory.
-pub const HOME_LOCK_FILE: &str = "ocx-host.lock";
 /// P1-H2: MSB bit in `turn_state` atomically marks draining alongside active turn count.
 const DRAINING_BIT: usize = 1usize << (usize::BITS - 1);
 
@@ -204,225 +203,6 @@ pub struct UsageSummary {
     pub total_tokens: u64,
 }
 
-#[derive(Default)]
-struct UsageWriterQueue {
-    lines: VecDeque<(String, String)>,
-    enqueued_seq: u64,
-    completed_seq: u64,
-    shutdown: bool,
-    worker_exited: bool,
-}
-
-struct UsageWriterShared {
-    queue: Mutex<UsageWriterQueue>,
-    work_cv: Condvar,
-    done_cv: Condvar,
-    write_failures: AtomicU64,
-}
-
-/// CR-R2#7: Bounded background usage.jsonl writer whose enqueue, flush barrier,
-/// and Drop cleanup all enforce strict wall-clock deadlines so a stalled or
-/// full filesystem can never hang `/api/logs`, `/api/usage`, active proxy turns,
-/// or server shutdown.
-pub struct UsageLogWriter {
-    shared: Arc<UsageWriterShared>,
-    worker: Mutex<Option<JoinHandle<()>>>,
-}
-
-impl UsageLogWriter {
-    fn spawn(home_dir: PathBuf) -> Self {
-        let mut dir_created = false;
-        Self::spawn_with_sink(move |request_id, line| {
-            if !dir_created {
-                fs::create_dir_all(&home_dir).map_err(|err| {
-                    format!("failed to create usage.jsonl dir for request_id={request_id}: {err}")
-                })?;
-                dir_created = true;
-            }
-            let path = home_dir.join("usage.jsonl");
-            let mut file = match crate::usage_store::open_usage_log(&path) {
-                Ok(file) => file,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                    dir_created = false;
-                    fs::create_dir_all(&home_dir).map_err(|dir_err| {
-                        format!(
-                            "failed to recreate usage.jsonl dir for request_id={request_id}: {dir_err}"
-                        )
-                    })?;
-                    dir_created = true;
-                    crate::usage_store::open_usage_log(&path).map_err(|retry_err| {
-                        format!(
-                            "failed to open usage.jsonl for request_id={request_id}: {retry_err}"
-                        )
-                    })?
-                }
-                Err(err) => {
-                    return Err(format!(
-                        "failed to open usage.jsonl for request_id={request_id}: {err}"
-                    ));
-                }
-            };
-            // Frame an unterminated tail before every append, through the handle that
-            // appends: a partial earlier write or a replaced file can leave one at any
-            // time. If framing fails nothing is appended.
-            crate::usage_store::terminate_unterminated_tail(&mut file).map_err(|err| {
-                format!("failed to frame usage.jsonl tail for request_id={request_id}: {err}")
-            })?;
-            writeln!(file, "{line}").map_err(|err| {
-                format!("failed to write usage.jsonl for request_id={request_id}: {err}")
-            })
-        })
-    }
-
-    pub fn spawn_with_sink<F>(mut sink: F) -> Self
-    where
-        F: FnMut(&str, &str) -> Result<(), String> + Send + 'static,
-    {
-        let shared = Arc::new(UsageWriterShared {
-            queue: Mutex::new(UsageWriterQueue::default()),
-            work_cv: Condvar::new(),
-            done_cv: Condvar::new(),
-            write_failures: AtomicU64::new(0),
-        });
-        let worker_shared = Arc::clone(&shared);
-        let handle = match thread::Builder::new()
-            .name("ocx-usage-log".to_owned())
-            .spawn(move || {
-                loop {
-                    let item = {
-                        let mut q = worker_shared
-                            .queue
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        while q.lines.is_empty() && !q.shutdown {
-                            q = worker_shared
-                                .work_cv
-                                .wait(q)
-                                .unwrap_or_else(|e| e.into_inner());
-                        }
-                        if let Some(entry) = q.lines.pop_front() {
-                            entry
-                        } else {
-                            q.worker_exited = true;
-                            worker_shared.done_cv.notify_all();
-                            return;
-                        }
-                    };
-                    if let Err(msg) = sink(&item.0, &item.1) {
-                        worker_shared.write_failures.fetch_add(1, Ordering::Relaxed);
-                        diagnostics::emit(msg);
-                    }
-                    let mut q = worker_shared
-                        .queue
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    q.completed_seq = q.completed_seq.saturating_add(1);
-                    worker_shared.done_cv.notify_all();
-                }
-            }) {
-            Ok(h) => Some(h),
-            Err(err) => {
-                shared.write_failures.fetch_add(1, Ordering::Relaxed);
-                shared
-                    .queue
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .worker_exited = true;
-                diagnostics::emit(format!("failed to spawn usage.jsonl writer thread: {err}"));
-                None
-            }
-        };
-        Self {
-            shared,
-            worker: Mutex::new(handle),
-        }
-    }
-
-    pub fn enqueue_line(&self, request_id: String, line: String) {
-        {
-            let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-            if !(q.shutdown || q.worker_exited || q.lines.len() >= USAGE_WRITER_QUEUE_CAP) {
-                q.lines.push_back((request_id, line));
-                q.enqueued_seq = q.enqueued_seq.saturating_add(1);
-                self.shared.work_cv.notify_one();
-                return;
-            }
-        }
-        // The failure is counted first; the diagnostic is queued after the lock is released.
-        self.shared.write_failures.fetch_add(1, Ordering::Relaxed);
-        diagnostics::emit(format!(
-            "usage.jsonl writer dropped entry for request_id={request_id}"
-        ));
-    }
-
-    fn record_failure(&self) {
-        self.shared.write_failures.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub fn failures(&self) -> u64 {
-        self.shared.write_failures.load(Ordering::Relaxed)
-    }
-
-    pub fn flush_bounded(&self, timeout: Duration) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-        let target = q.enqueued_seq;
-        while q.completed_seq < target && !q.worker_exited {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                let unconfirmed = target.saturating_sub(q.completed_seq);
-                drop(q);
-                self.shared.write_failures.fetch_add(1, Ordering::Relaxed);
-                diagnostics::emit(format!(
-                    "usage.jsonl flush timed out with {unconfirmed} unconfirmed entries"
-                ));
-                return false;
-            };
-            let (guard, _) = self
-                .shared
-                .done_cv
-                .wait_timeout(q, remaining)
-                .unwrap_or_else(|e| e.into_inner());
-            q = guard;
-        }
-        q.completed_seq >= target
-    }
-}
-
-impl Drop for UsageLogWriter {
-    fn drop(&mut self) {
-        let deadline = Instant::now() + USAGE_DROP_TIMEOUT;
-        let mut timed_out_unconfirmed = 0;
-        let exited = {
-            let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-            q.shutdown = true;
-            self.shared.work_cv.notify_all();
-            while !q.worker_exited {
-                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                    timed_out_unconfirmed = q.enqueued_seq.saturating_sub(q.completed_seq);
-                    break;
-                };
-                let (guard, _) = self
-                    .shared
-                    .done_cv
-                    .wait_timeout(q, remaining)
-                    .unwrap_or_else(|e| e.into_inner());
-                q = guard;
-            }
-            q.worker_exited
-        };
-        if timed_out_unconfirmed > 0 {
-            diagnostics::emit(format!(
-                "usage.jsonl shutdown timed out with {timed_out_unconfirmed} unconfirmed entries"
-            ));
-        }
-        if let Some(handle) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take()
-            && exited
-        {
-            let _ = handle.join();
-        }
-    }
-}
-
 pub struct HostState {
     pub upstream: crate::upstream_http::UpstreamClient,
     pub config: HostConfig,
@@ -430,16 +210,20 @@ pub struct HostState {
     pub home_dir: PathBuf,
     pub admin_token: SecretString,
     pub bound_port: AtomicUsize,
+    bound_hostname: Mutex<String>,
     sse_idle_timeout_ms: AtomicU64,
     turn_state: AtomicUsize,
+    lifecycle: LifecycleState,
     drain_notify: Notify,
+    conn_cancel: CancellationToken,
+    connections: Arc<ConnectionTracker>,
     next_request_seq: AtomicU64,
     logs: Mutex<LogStore>,
     usage_writer: Arc<UsageLogWriter>,
     started_at: Instant,
-    /// Exclusive `ocx-host.lock` in the home directory while this host serves.
-    home_lock: Mutex<Option<fs::File>>,
-    /// Generated at construction, published by `publish_attestation_secret` after bind.
+    /// Non-cloneable cross-engine writer lease (`home-lease.sqlite` + `spend-ledger-owner.sqlite`).
+    writer_lease: Mutex<Option<WriterLease>>,
+    /// Generated at construction, published into `runtime-port.json` after bind.
     attestation_pending: Mutex<Option<SecretString>>,
     attestation_secret: OnceLock<SecretString>,
     combo_cooldowns: ComboCooldowns,
@@ -457,6 +241,7 @@ impl fmt::Debug for HostState {
             .field("home_dir", &self.home_dir)
             .field("admin_token", &self.admin_token)
             .field("bound_port", &self.port())
+            .field("lifecycle_phase", &self.lifecycle_phase())
             .field("active_turns", &self.active_turn_count())
             .field("draining", &self.is_draining())
             .field("attestation_secret", &REDACTED)
@@ -550,21 +335,26 @@ impl HostState {
         };
         let proxy_declaration =
             ProxyDeclaration::from_config(config.dashboard_trusted_proxy.as_ref());
+        let initial_hostname = config.hostname.clone();
         Arc::new(Self {
             upstream: crate::upstream_http::UpstreamClient::default(),
             config,
             home_dir,
             admin_token,
             bound_port: AtomicUsize::new(port as usize),
+            bound_hostname: Mutex::new(initial_hostname),
             request_bytes: Semaphore::new(crate::config::request_body_budget()),
             sse_idle_timeout_ms: AtomicU64::new(resolve_sse_idle_timeout_ms()),
             turn_state: AtomicUsize::new(0),
+            lifecycle: LifecycleState::new(),
             drain_notify: Notify::new(),
+            conn_cancel: CancellationToken::new(),
+            connections: Arc::new(ConnectionTracker::default()),
             next_request_seq: AtomicU64::new(1),
             logs: Mutex::new(logs),
             usage_writer,
             started_at: Instant::now(),
-            home_lock: Mutex::new(None),
+            writer_lease: Mutex::new(None),
             attestation_pending: Mutex::new(attestation_pending),
             attestation_secret: OnceLock::new(),
             combo_cooldowns: ComboCooldowns::default(),
@@ -620,26 +410,72 @@ impl HostState {
         self.combo_write_fence.as_deref()
     }
 
-    /// Take exclusive ownership of the home directory for as long as this host serves.
-    /// A second host on the same home, on any port, is refused before it binds or
-    /// publishes anything, so it cannot replace a running host's attestation secret.
+    /// Acquire the cross-engine `WriterLease` (`home-lease.sqlite` then `spend-ledger-owner.sqlite`)
+    /// and reload `usage.jsonl` under exclusive ownership.
     pub fn acquire_home_lock(&self) -> Result<(), HostError> {
-        fs::create_dir_all(&self.home_dir)?;
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.home_dir.join(HOME_LOCK_FILE))?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(fs::TryLockError::WouldBlock) => {
-                return Err(HostError::Bind(BindError::HomeAlreadyLocked));
-            }
-            Err(fs::TryLockError::Error(err)) => return Err(HostError::Io(err)),
-        }
-        *self.home_lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
-        self.reload_usage_history_owned();
+        let lease = WriterLease::acquire(&self.home_dir)?;
+        self.attach_writer_lease(lease);
         Ok(())
+    }
+
+    /// Install a `WriterLease` already acquired before token/state initialization
+    /// (so a losing startup exits before creating or repairing `admin-api-token`).
+    pub fn attach_writer_lease(&self, lease: WriterLease) {
+        *self.writer_lease.lock().unwrap_or_else(|e| e.into_inner()) = Some(lease);
+        let _ = self.lifecycle.transition(LifecyclePhase::LeaseHeld);
+        self.reload_usage_history_owned();
+    }
+
+    pub fn has_writer_lease(&self) -> bool {
+        self.writer_lease
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
+    pub fn lifecycle_phase(&self) -> LifecyclePhase {
+        self.lifecycle.phase()
+    }
+
+    pub fn advance_lifecycle(
+        &self,
+        next: LifecyclePhase,
+    ) -> Result<LifecyclePhase, LifecyclePhase> {
+        self.lifecycle.transition(next)
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.lifecycle.is_ready() && !self.is_draining()
+    }
+
+    pub fn mark_ready(&self) -> Result<LifecyclePhase, LifecyclePhase> {
+        self.lifecycle.transition(LifecyclePhase::Ready)
+    }
+
+    pub fn mark_stopped(&self) {
+        if self.lifecycle.phase() == LifecyclePhase::Ready {
+            let _ = self.lifecycle.transition(LifecyclePhase::Draining);
+        }
+        if self.lifecycle.phase() == LifecyclePhase::Draining {
+            let _ = self.lifecycle.transition(LifecyclePhase::Flushing);
+        }
+        let _ = self.lifecycle.transition(LifecyclePhase::Stopped);
+    }
+
+    pub fn writer_epoch(&self) -> Option<i64> {
+        self.writer_lease
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(WriterLease::writer_epoch)
+    }
+
+    pub fn lease_home_id(&self) -> Option<String> {
+        self.writer_lease
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|l| l.home_id().to_owned())
     }
 
     /// Re-read `usage.jsonl` now that this host owns the home. The load in `new` can
@@ -649,7 +485,7 @@ impl HostState {
     /// in-memory store is kept instead when any line this writer was given is not on
     /// disk (unconfirmed flush, or a dropped or failed write at any point, which the
     /// writer counts), or when the file cannot be read back.
-    fn reload_usage_history_owned(&self) {
+    pub(crate) fn reload_usage_history_owned(&self) {
         if !self
             .usage_writer
             .flush_bounded(USAGE_SHUTDOWN_FLUSH_TIMEOUT)
@@ -677,21 +513,35 @@ impl HostState {
         *self.logs.lock().unwrap_or_else(|e| e.into_inner()) = report_history_load(loaded);
     }
 
-    /// Release the home directory once this host stops serving.
+    /// Release the `WriterLease` once this host stops serving.
     pub fn release_home_lock(&self) {
         let held = self
-            .home_lock
+            .writer_lease
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
-        if let Some(file) = held {
-            let _ = file.unlock();
+        if let Some(lease) = held {
+            lease.release();
         }
     }
 
-    /// Write the attestation secret for local verifiers once this process owns its
-    /// listener, then start signing `/healthz` proofs with it. Until then, and if the
-    /// write fails, no proof is served, so a verifier never sees a proof it cannot check.
+    pub fn set_bound_hostname(&self, hostname: String) {
+        *self
+            .bound_hostname
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = hostname;
+    }
+
+    pub fn bound_hostname(&self) -> String {
+        self.bound_hostname
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Write `runtime-port.json` (carrying `attestationSecret` and `RuntimeIdentity`)
+    /// for local verifiers once this process holds the lease and owns its listener,
+    /// then start signing `/healthz` proofs with it.
     pub fn publish_attestation_secret(&self) {
         let pending = self
             .attestation_pending
@@ -701,13 +551,25 @@ impl HostState {
         let Some(secret) = pending else {
             return;
         };
-        match crate::attestation::store_secret(&self.home_dir, secret.expose_secret()) {
+        let record = RuntimePortRecord::for_current_process(
+            self.port(),
+            &self.bound_hostname(),
+            secret.expose_secret().to_owned(),
+        );
+        match write_runtime_port(&self.home_dir, &record) {
             Ok(()) => {
                 let _ = self.attestation_secret.set(secret);
             }
             Err(err) => {
-                diagnostics::emit(format!("attestation secret unavailable: {err}"));
+                diagnostics::emit(format!("runtime-port.json publish failed: {err}"));
             }
+        }
+    }
+
+    /// Remove `runtime-port.json` if it still belongs to this process and secret.
+    pub fn remove_runtime_port(&self) {
+        if let Some(secret) = self.attestation_secret() {
+            remove_runtime_port_if_owned(&self.home_dir, std::process::id(), secret);
         }
     }
 
@@ -760,6 +622,7 @@ impl HostState {
     }
 
     pub fn start_draining(&self) {
+        let _ = self.lifecycle.transition(LifecyclePhase::Draining);
         let prev = self.turn_state.fetch_or(DRAINING_BIT, Ordering::AcqRel);
         self.upstream.shutdown();
         if (prev & !DRAINING_BIT) == 0 {
@@ -798,6 +661,8 @@ impl HostState {
     pub async fn wait_until_drained(&self) {
         loop {
             let notified = self.drain_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if self.active_turn_count() == 0 {
                 return;
             }
@@ -853,11 +718,30 @@ impl HostState {
         }
     }
 
+    pub fn conn_cancel(&self) -> &CancellationToken {
+        &self.conn_cancel
+    }
+
+    pub fn connections(&self) -> &Arc<ConnectionTracker> {
+        &self.connections
+    }
+
     pub async fn flush_usage_log_bounded(&self, timeout: Duration) -> bool {
         let writer = Arc::clone(&self.usage_writer);
         tokio::task::spawn_blocking(move || writer.flush_bounded(timeout))
             .await
             .unwrap_or(false)
+    }
+
+    pub async fn close_usage_log_bounded(&self, timeout: Duration, discard_queued: bool) -> bool {
+        let writer = Arc::clone(&self.usage_writer);
+        tokio::task::spawn_blocking(move || writer.close_bounded(timeout, discard_queued))
+            .await
+            .unwrap_or(false)
+    }
+
+    pub fn close_usage_log_sync(&self, timeout: Duration, discard_queued: bool) -> bool {
+        self.usage_writer.close_bounded(timeout, discard_queued)
     }
 
     pub async fn flush_usage_log_async(&self) {
