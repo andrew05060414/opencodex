@@ -1,7 +1,7 @@
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useId, useState, type CSSProperties, type ReactNode } from "react";
 import type { Locale, TFn } from "../i18n/translation-context";
 import { useI18n } from "../i18n/translation-context";
-import { IconAlert } from "../icons";
+import { IconAlert, IconChevron } from "../icons";
 import type { AccountQuota } from "../codex-quota-scoring";
 import { classifyQuotaTier, remainingPercentFromUsed } from "../quota/unified-model";
 import {
@@ -31,6 +31,11 @@ function Meter({ label, value, className = "bar", title }: {
   );
 }
 
+function isPrimaryQuotaWindowRow(row: QuotaBarRow): boolean {
+  if (row.windowKey === "fiveHour" || row.windowKey === "weekly") return true;
+  return !row.modelScoped && row.customLabel === "5h";
+}
+
 export default function QuotaBars({
   quota,
   plan,
@@ -58,6 +63,8 @@ export default function QuotaBars({
   afterWeekly?: ReactNode;
 }) {
   const { locale } = useI18n();
+  const [extraOpen, setExtraOpen] = useState(false);
+  const extraPanelId = useId();
   const rows = buildQuotaRows(quota, plan, t);
   const unknownWindows = quota?.unknownBudgetWindows ?? [];
   const labelCounts = new Map<string, number>();
@@ -126,20 +133,54 @@ export default function QuotaBars({
     );
   }
   if (layout === "stacked") {
+    const primaryRows = rows.filter(isPrimaryQuotaWindowRow);
+    const extraRows = rows.filter(row => !isPrimaryQuotaWindowRow(row));
+    const isAggregateOverview = incompleteWindowKeys !== undefined || incompleteCustomWindowLabels !== undefined;
+    const collapsibleCount = !isAggregateOverview && primaryRows.length > 0 ? extraRows.length + unknownRows.length : 0;
+    const renderRow = (row: QuotaBarRow) => (
+      <StackedQuotaRow
+        key={row.id}
+        row={row}
+        t={t}
+        locale={locale}
+        incomplete={row.windowKey
+          ? incompleteWindowKeys?.has(row.windowKey) === true
+          : isCustomQuotaWindowIncomplete(row.customLabel, incompleteCustomWindowLabels)}
+      />
+    );
+    if (collapsibleCount > 0) {
+      return (
+        <div className={`quota-stacked${className ? ` ${className}` : ""}`}>
+          {observedLine}
+          {primaryRows.map(renderRow)}
+          <button
+            type="button"
+            className="quota-stacked-more-toggle"
+            aria-expanded={extraOpen}
+            aria-controls={extraPanelId}
+            onClick={() => setExtraOpen(open => !open)}
+          >
+            <IconChevron
+              width={13}
+              height={13}
+              aria-hidden="true"
+              className={`quota-disclosure-chevron${extraOpen ? " is-open" : ""}`}
+            />
+            <span>{extraOpen ? t("quota.hideMoreLimits") : t("quota.moreLimits", { count: collapsibleCount })}</span>
+          </button>
+          {extraOpen && (
+            <div id={extraPanelId} className="quota-stacked-extra">
+              {extraRows.map(renderRow)}
+              {unknownRows}
+            </div>
+          )}
+        </div>
+      );
+    }
     return (
       <div className={`quota-stacked${className ? ` ${className}` : ""}`}>
         {observedLine}
-        {rows.map(row => (
-          <StackedQuotaRow
-            key={row.id}
-            row={row}
-            t={t}
-            locale={locale}
-            incomplete={row.windowKey
-              ? incompleteWindowKeys?.has(row.windowKey) === true
-              : isCustomQuotaWindowIncomplete(row.customLabel, incompleteCustomWindowLabels)}
-          />
-        ))}
+        {rows.map(renderRow)}
         {unknownRows}
       </div>
     );

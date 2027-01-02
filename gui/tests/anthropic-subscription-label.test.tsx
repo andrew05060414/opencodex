@@ -3,6 +3,7 @@ import { buildAccountLoginStatus, buildAddModalAccountRows } from "../src/pages/
 import type { ProvidersConfig } from "../src/pages/provider-auth";
 import { en } from "../src/i18n/en";
 import type { TFn } from "../src/i18n/translation-context";
+import { act } from "react";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Window } from "happy-dom";
@@ -36,6 +37,16 @@ for (const provider of ["anthropic", "anthropic2"]) {
         expect(table.textContent).not.toContain("default_claude_ai");
         expect(table.textContent).not.toContain("private@example.test");
         expect(table.textContent).not.toContain("synthetic-private-account");
+        const barsBefore = [...table.querySelectorAll('[role="progressbar"]')];
+        expect(barsBefore.map(bar => [bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")])).toEqual([
+          ...(["pro", "max_5x"].includes(plan) ? [[en["quota.fiveHourLimit"], "82% left"]] : []),
+          [en["quota.weeklyLimit"], "63% left"],
+        ]);
+        if (plan === "max_5x") {
+          const moreToggle = table.querySelector(".quota-stacked-more-toggle") as HTMLButtonElement | null;
+          expect(moreToggle?.getAttribute("aria-expanded")).toBe("false");
+          await act(async () => { moreToggle!.click(); });
+        }
         const bars = [...table.querySelectorAll('[role="progressbar"]')];
         expect(bars.map(bar => [bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")])).toEqual([
           ...(["pro", "max_5x"].includes(plan) ? [[en["quota.fiveHourLimit"], "82% left"]] : []),

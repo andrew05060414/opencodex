@@ -11,9 +11,7 @@ import type { WorkspaceItem } from "../../provider-workspace/catalog";
 import { oauthAccountDisplayLabel, providerAuthSurface } from "../../provider-workspace/auth";
 import { oauthCredentialSlot } from "../../../../src/oauth/credential-siblings";
 import { oauthLabel } from "../../pages/provider-auth";
-import AccountAutoSwitchControl from "../AccountAutoSwitchControl";
-import AccountPriorityControl from "../AccountPriorityControl";
-import { normalizeAccountPriority } from "../../account-priority";
+import AccountPoolControlsDisclosure from "./AccountPoolControlsDisclosure";
 import {
   formatOAuthHealthSummary,
   oauthHealthIsCooldown,
@@ -797,11 +795,6 @@ export default function ProviderAuthPanel({
                   const details = accountQuotaDetails(row);
                   const appealUrl = account.paused ? normalizeCloudCodeAppealUrl(account.pauseEvidence?.appealUrl) : undefined;
                   const probeEntry = probeEnabled ? accountProbe.entries[account.id] : undefined;
-                  const threshold = isAnthropicPool && account.autoSwitchThresholdOverride !== undefined
-                    && account.autoSwitchThreshold !== undefined && authHandlers.onAccountThreshold;
-                  // The same selection-order control the Codex cards use; it needs a second account to order against.
-                  const priority = isAnthropicPool && account.priority !== undefined && accounts.length > 1
-                    && authHandlers.onAccountPriority;
                   const parts = [
                     healthSummary && <p key="health">{healthSummary}</p>,
                     inCooldown && <p key="cooldown">{t("pws.healthCooldownHint")}</p>,
@@ -812,28 +805,23 @@ export default function ProviderAuthPanel({
                       </a>
                     ),
                     probeEntry && <AccountProbeResultLine key="probe" entry={probeEntry} />,
-                    priority && (
-                      <AccountPriorityControl key="priority"
-                        value={account.priority!} selectId={`anthropic-priority-${account.id}`}
-                        disabled={busy || controlsLocked}
-                        onChange={value => {
-                          if (value !== normalizeAccountPriority(account.priority)) void authHandlers.onAccountPriority!(item.name, account, value);
-                        }}
-                      />
-                    ),
-                    threshold && (
-                      <AccountAutoSwitchControl key="threshold"
-                        accountLabel={row.account.label} inputId={`anthropic-threshold-${account.id}`}
-                        globalThreshold={account.autoSwitchThreshold!} override={account.autoSwitchThresholdOverride!}
-                        hintText={t("pws.anthropicAccountThresholdHint")}
-                        disabled={busy || controlsLocked}
-                        onChange={value => authHandlers.onAccountThreshold!(item.name, account, value)}
-                      />
-                    ),
                     details && (
                       <ProviderAccountQuota key="quota" quotaMode={account.quotaMode} quota={account.quota}
                         quotaUnavailable={account.quotaUnavailable} quotaPending={account.quotaPending} quotaFailure={account.quotaFailure}
                         quotaReadAt={account.quotaReadAt} uncoveredQuota={details.uncoveredQuota} />
+                    ),
+                    isAnthropicPool && (
+                      <AccountPoolControlsDisclosure
+                        key="pool-controls"
+                        providerName={item.name}
+                        account={account}
+                        accountLabel={row.account.label}
+                        accountsCount={accounts.length}
+                        isAnthropicPool={isAnthropicPool}
+                        disabled={busy || controlsLocked}
+                        onAccountPriority={authHandlers.onAccountPriority}
+                        onAccountThreshold={authHandlers.onAccountThreshold}
+                      />
                     ),
                   ].filter(Boolean);
                   return { account: accountCell, actions, details: parts };

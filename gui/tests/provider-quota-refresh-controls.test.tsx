@@ -85,6 +85,10 @@ test("Anthropic account threshold editor uses its pool default, preserves zero, 
   const handlers = authHandlers({ onAccountThreshold: async (_provider, _account, value) => { calls.push(value); return true; } });
   const row = { id: "threshold-account", active: true, autoSwitchThresholdOverride: null, autoSwitchThreshold: 65 };
   await render(<ProviderAuthPanel item={item} apiBase="" accounts={[row]} authHandlers={handlers} />);
+  const settingsToggle = () => host.querySelector('.account-pool-controls-toggle') as HTMLButtonElement | null;
+  expect(settingsToggle()).not.toBeNull();
+  expect(settingsToggle()?.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => { settingsToggle()!.click(); });
   const toggle = () => host.querySelector('[aria-label^="Override global usage threshold"]') as HTMLButtonElement;
   expect(toggle()).not.toBeNull();
   await act(async () => { toggle().click(); }); expect(calls).toEqual([65]);
@@ -93,7 +97,7 @@ test("Anthropic account threshold editor uses its pool default, preserves zero, 
   expect(input.value).toBe("0");
   await act(async () => { toggle().click(); }); expect(calls).toEqual([65, null]);
   await render(<ProviderAuthPanel item={item} apiBase="" accounts={[{ id: row.id, active: true }]} authHandlers={handlers} />);
-  expect(toggle()).toBeNull(); // Old servers do not acquire a synthetic capability.
+  expect(settingsToggle()).toBeNull(); // Old servers do not acquire a synthetic capability.
 });
 
 test("a failed read is reported as a failure", async () => {

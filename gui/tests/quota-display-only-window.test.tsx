@@ -46,8 +46,16 @@ const resetAt = Date.now() + 4 * 86_400_000;
 const inactiveFable = { updatedAt: Date.now(), fiveHourPercent: 35, weeklyPercent: 91, weeklyResetAt: resetAt,
   displayWindows: [{ label: "Fable", scope: "model", percent: 4, resetAt, weeklyAllowancePercent: 50 }] };
 
-test("the stacked account bar shows Fable's own percent, its weekly share and that it is not in effect", async () => {
+test("the stacked account bar collapses Fable by default and expands to show its percent, weekly share and inactive marker", async () => {
   const host = await mount(inactiveFable, "stacked");
+  const collapsedRows = [...host.querySelectorAll(".quota-stacked-row")];
+  expect(collapsedRows.map(row => row.querySelector(".quota-stacked-limit")?.textContent)).toEqual([en["quota.fiveHourLimit"], en["quota.weeklyLimit"]]);
+  const toggle = host.querySelector(".quota-stacked-more-toggle") as HTMLButtonElement | null;
+  expect(toggle).not.toBeNull();
+  expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle?.textContent).toContain("More limits (1)");
+  await act(async () => { toggle!.click(); });
+  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
   const rows = [...host.querySelectorAll(".quota-stacked-row")];
   expect(rows.map(row => row.querySelector(".quota-stacked-limit")?.textContent)).toEqual([en["quota.fiveHourLimit"], en["quota.weeklyLimit"], "Fable"]);
   const fable = rows[2]!;
@@ -68,9 +76,12 @@ test("the compact bar names the share and the inactive state in its label hint",
   expect(label?.getAttribute("title")).toContain(en["quota.notInEffect"]);
 });
 
-test("a routed Fable row shows its share without the inactive marker", async () => {
+test("a routed Fable row collapses under more limits and shows its share without the inactive marker when expanded", async () => {
   const host = await mount({ updatedAt: Date.now(), weeklyPercent: 10,
     customWindows: [{ label: "Fable", scope: "model", percent: 60, resetAt, weeklyAllowancePercent: 50 }] }, "stacked");
+  expect([...host.querySelectorAll(".quota-stacked-row")].map(row => row.querySelector(".quota-stacked-limit")?.textContent)).toEqual([en["quota.weeklyLimit"]]);
+  const toggle = host.querySelector(".quota-stacked-more-toggle") as HTMLButtonElement;
+  await act(async () => { toggle.click(); });
   const fable = [...host.querySelectorAll(".quota-stacked-row")].find(row => row.querySelector(".quota-stacked-limit")?.textContent === "Fable");
   expect(fable?.querySelector(".quota-window-share")?.textContent).toBe("Up to 50% of your weekly limit");
   expect(fable?.querySelector(".quota-window-inactive")).toBeNull();

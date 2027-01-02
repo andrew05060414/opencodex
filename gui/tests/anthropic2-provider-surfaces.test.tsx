@@ -229,7 +229,8 @@ test("UX-05: every Pool 2 account, pool-settings and reset-grant mutation names 
   await click(poolToggle());
   expect(poolToggle()?.getAttribute("aria-pressed")).toBe("true");
   await click(host.querySelectorAll('button[aria-label^="' + en["codexAuth.pause"] + ' — "]')[1]);
-  await click(host.querySelectorAll("button.codex-account-auto-switch-toggle")[1]);
+  await click(host.querySelectorAll("button.account-pool-controls-toggle")[1]);
+  await click(host.querySelector("button.codex-account-auto-switch-toggle"));
   await click(host.querySelectorAll(".aqt-account-main")[1]);
   await click(buttonsByText(en["prov.editAlias"])[1]);
   await click(host.querySelectorAll(".pwi-auth-row-remove")[1]);

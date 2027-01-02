@@ -127,7 +127,7 @@ the account's quota bars tagged "Not in effect now". A Fable bar also shows the 
 reports, for example "Up to 50% of your weekly limit". A plan whose usage has no Fable row shows
 no Fable bar.
 
-On the Accounts tab, each Claude account shows its five-hour, weekly and model limits together.
+On the Accounts tab, each Claude account shows its five-hour and weekly limits by default, with additional model-specific limits collapsed under **More limits** to keep account cards compact.
 All bars use the same width. Each percentage shows the share left of that particular limit.
 The dashboard uses the authenticated profile to label plans such as Pro 1x, Max 5x and Ultra.
 When the rate-limit tier is `default_claude_ai`, the organization type identifies the plan.
@@ -152,7 +152,7 @@ sessions,
 (default 80), then moves to the least-used account, preferring accounts still under their own threshold; `round-robin` spreads unbound new sessions evenly across candidates still under their effective `autoSwitchThreshold` in `quotaWindow` (unknown usage and effective `0` count as headroom; candidate filtering prefers accounts passing both the `weekly` 5-hour and model-exhaustion checks, falls back to window-available accounts if the model filter leaves none, and widens to all eligible accounts only if the window filter also leaves none, then applies the threshold headroom preference to that set; `stickyLimit`, default `1`); `fill-first` drains the active account until cooldown,
 reauthentication, or threshold, then advances. It is **off by default** and experimental.
 
-Each account row also has a **Selection order** (First, Earlier, Normal, Later, Last). While the pool
+Each account row also has a collapsed **Account settings** disclosure containing its **Selection order** (First, Earlier, Normal, Later, Last) and custom account threshold controls; when either differs from the default, a **Customized** badge appears on the toggle. While the pool
 is enabled, new sessions and recovery from the ordinary pool use the earliest order that still has an
 account under its threshold, and the strategy above chooses inside it. Sessions already bound to an
 account stay where they are, a manual account choice is honored for its next dispatch, a model route
