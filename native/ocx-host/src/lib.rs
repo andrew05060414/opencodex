@@ -16,6 +16,7 @@ pub mod ledgers;
 pub mod listener;
 pub mod live_state;
 pub mod management;
+pub mod mgmt_routes_b3;
 pub mod peer_scope;
 pub mod preflight;
 pub mod quota_runtime;
@@ -31,6 +32,7 @@ pub mod turn;
 pub mod turn_guard;
 pub mod upstream_http;
 pub mod usage_store;
+pub mod worker_client;
 
 pub use config::{CliArgs, ComboConfig, ComboTarget, HostConfig, ProviderConfig};
 pub use errors::HostError;
